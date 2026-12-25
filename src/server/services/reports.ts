@@ -1,8 +1,14 @@
 import 'server-only';
 
 import { getDb } from '@/server/db/mongo';
-import type { PaymentEventDocument } from '@/server/db/types';
+import type { OrderDocument, PaymentEventDocument } from '@/server/db/types';
+import { businessDate as toBusinessDate } from '@/domain/operations';
 import { listOrdersWithPayments } from '@/server/services/orders';
+import {
+  listPaymentsForOrders,
+  netPaymentCents,
+  orderTotalCents,
+} from '@/server/services/payments';
 import { chicagoLocalToUtc } from '@/server/services/time';
 
 function addDays(businessDate: string, days: number) {
@@ -56,4 +62,50 @@ export async function dailyReport(businessDate: string) {
     totalReceiptsCents: Object.values(receiptsByMethod).reduce((sum, cents) => sum + cents, 0),
     totalRefundsCents: Object.values(refundsByMethod).reduce((sum, cents) => sum + cents, 0),
   };
+}
+
+export async function receiptsTrend(endBusinessDate: string, days = 7) {
+  const startUtc = chicagoLocalToUtc(addDays(endBusinessDate, -(days - 1)), '00:00');
+  const endUtc = chicagoLocalToUtc(addDays(endBusinessDate, 1), '00:00');
+  const events = await (
+    await getDb()
+  )
+    .collection<PaymentEventDocument>('paymentEvents')
+    .find({ receivedAt: { $gte: startUtc, $lt: endUtc } })
+    .toArray();
+
+  const totals = new Map<string, number>();
+  for (let offset = days - 1; offset >= 0; offset -= 1) {
+    totals.set(addDays(endBusinessDate, -offset), 0);
+  }
+  for (const event of events) {
+    const key = toBusinessDate(event.receivedAt.toISOString());
+    const signed = event.kind === 'refund' ? -event.cents : event.cents;
+    totals.set(key, (totals.get(key) ?? 0) + signed);
+  }
+  return [...totals.entries()].map(([date, cents]) => ({ date, cents }));
+}
+
+export async function listOutstandingOrders(limit = 50) {
+  const db = await getDb();
+  const orders = await db
+    .collection<OrderDocument>('orders')
+    .find({ state: { $ne: 'canceled' } })
+    .sort({ businessDate: -1, createdAt: -1 })
+    .limit(200)
+    .toArray();
+  const payments = await listPaymentsForOrders(orders.map((order) => order._id));
+  const byOrder = new Map<string, PaymentEventDocument[]>();
+  for (const payment of payments) {
+    const key = payment.orderId.toString();
+    byOrder.set(key, [...(byOrder.get(key) ?? []), payment]);
+  }
+  return orders
+    .map((order) => {
+      const events = byOrder.get(order._id.toString()) ?? [];
+      const balanceCents = orderTotalCents(order) - netPaymentCents(events);
+      return { order, balanceCents };
+    })
+    .filter((row) => row.balanceCents > 0)
+    .slice(0, limit);
 }

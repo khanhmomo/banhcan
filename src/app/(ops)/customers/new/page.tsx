@@ -11,11 +11,7 @@ export default async function NewCustomerPage() {
   await requireSession();
   return (
     <div>
-      <PageHeader
-        eyebrow="Customer management"
-        title="New customer"
-        description="Phone numbers are normalized automatically. Saved addresses autofill future orders."
-      />
+      <PageHeader title="New customer" />
       <CustomerForm />
     </div>
   );

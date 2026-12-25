@@ -83,7 +83,7 @@ try {
   await page.waitForURL(/sign-in/, { timeout: 60000 });
   check(page.url().includes('/sign-in'), 'unauthenticated /orders redirects to /sign-in');
   mkdirSync(SCREENSHOT_DIR, { recursive: true });
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/m11-passcode.png` });
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/ui-passcode.png` });
 
   console.log('2. passcode sign-in with wrong-then-correct passcode');
   await page.getByRole('textbox', { name: 'Passcode' }).fill('wrong-passcode');
@@ -116,16 +116,23 @@ try {
     .getByRole('button', { name: /E2E Test Customer/ })
     .first()
     .click();
-  await page.getByRole('button', { name: /^Tray ·/ }).click();
-  await page.getByRole('button', { name: /^Individual ·/ }).click();
-  const notes = page.getByLabel('Portion instructions');
-  await notes.first().fill('NO SHRIMP — severe allergy');
-  await page.getByLabel('Portion instructions').nth(1).fill('Extra green onion');
-  await page.locator('input[type="checkbox"]').first().check();
-  await page.getByRole('button', { name: /Create order ·/ }).click();
+  await page.getByRole('button', { name: 'Add one Party Tray' }).click();
+  await page.getByRole('button', { name: 'Add one Individual Portion' }).click();
+  await page.getByRole('button', { name: 'Portion 1 details' }).click();
+  await page.getByLabel('Instructions for portion 1').fill('NO SHRIMP — severe allergy');
+  await page.getByRole('checkbox', { name: 'Allergy' }).first().check();
+  await page.getByRole('button', { name: 'Portion 2 details' }).click();
+  await page.getByLabel('Instructions for portion 2').fill('Extra green onion');
+  await page.locator('button:visible', { hasText: 'Create order' }).first().click();
   await page.waitForURL(/\/orders\/[a-f\d]{24}/, { timeout: 60000 });
   check(/\/orders\/[a-f\d]{24}$/.test(new URL(page.url()).pathname), 'order detail page opened');
-  check(await page.getByText('ALLERGY —').first().isVisible(), 'allergy instruction visible');
+  check(
+    await page
+      .getByText(/Allergy: NO SHRIMP/)
+      .first()
+      .isVisible(),
+    'allergy instruction visible',
+  );
 
   console.log('5. record full payment');
   await page.getByRole('button', { name: 'Full balance' }).click();
@@ -133,19 +140,18 @@ try {
   await page.getByText('Paid in full').waitFor({ timeout: 60000 });
   check(await page.getByText('Paid in full').isVisible(), 'paid in full after recording payment');
   mkdirSync(SCREENSHOT_DIR, { recursive: true });
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/m11-desktop-order-detail.png`, fullPage: true });
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/ui-desktop-order-detail.png`, fullPage: true });
 
   console.log('6. kitchen state transitions');
   await page.goto(`${BASE}/kitchen`);
   await page.getByText('NO SHRIMP — severe allergy').first().waitFor({ timeout: 60000 });
-  const markPrepared = page.getByRole('button', { name: 'Mark prepared' }).first();
-  await markPrepared.click();
+  const prepareButtons = page.getByRole('button', { name: 'Prepare', exact: true });
+  await prepareButtons.first().click();
   await page.waitForTimeout(1500);
-  const markPacked = page.getByRole('button', { name: 'Mark packed' }).first();
-  await markPacked.click();
+  await page.getByRole('button', { name: 'Pack', exact: true }).first().click();
   await page.waitForTimeout(1500);
   check(
-    (await page.getByRole('button', { name: 'Mark prepared' }).count()) >= 1,
+    (await page.getByRole('button', { name: 'Prepare', exact: true }).count()) >= 1,
     'other portion still pending after first packed (independent states)',
   );
 
@@ -172,7 +178,7 @@ try {
   console.log('8. screenshots');
   await page.goto(`${BASE}/orders`);
   await page.waitForTimeout(2000);
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/m11-desktop-orders.png`, fullPage: true });
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/ui-desktop-orders.png`, fullPage: true });
   const mobile = await browser.newContext({
     viewport: { width: 390, height: 844 },
     storageState: await context.storageState(),
@@ -180,11 +186,11 @@ try {
   const mobilePage = await mobile.newPage();
   await mobilePage.goto(`${BASE}/kitchen`);
   await mobilePage.waitForTimeout(2000);
-  await mobilePage.screenshot({ path: `${SCREENSHOT_DIR}/m11-mobile-kitchen.png`, fullPage: true });
+  await mobilePage.screenshot({ path: `${SCREENSHOT_DIR}/ui-mobile-kitchen.png`, fullPage: true });
   await mobilePage.goto(`${BASE}/orders/new`);
   await mobilePage.waitForTimeout(2000);
   await mobilePage.screenshot({
-    path: `${SCREENSHOT_DIR}/m11-mobile-order-entry.png`,
+    path: `${SCREENSHOT_DIR}/ui-mobile-order-entry.png`,
     fullPage: true,
   });
   check(true, 'screenshots captured');

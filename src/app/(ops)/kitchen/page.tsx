@@ -1,9 +1,10 @@
 import type { Metadata } from 'next';
 
 import { ConfigurationNotice } from '@/components/operations/configuration-notice';
+import { DateNav } from '@/components/operations/date-nav';
 import { KitchenBoard, type KitchenUnit } from '@/components/operations/kitchen-board';
-import { MetricCard } from '@/components/operations/metric-card';
 import { PageHeader } from '@/components/operations/page-header';
+import { StatStrip } from '@/components/operations/stat-strip';
 import { getServerEnv } from '@/lib/env';
 import { requireSession } from '@/server/session';
 import { resolveBusinessDateParam } from '@/server/business-date';
@@ -23,11 +24,7 @@ export default async function KitchenPage({
   if (!getServerEnv().MONGODB_URI) {
     return (
       <div>
-        <PageHeader
-          eyebrow="Kitchen display"
-          title="Kitchen"
-          description="Per-portion preparation board."
-        />
+        <PageHeader title="Kitchen" />
         <ConfigurationNotice />
       </div>
     );
@@ -57,35 +54,31 @@ export default async function KitchenPage({
         allergyFlag: item.allergyFlag,
         kitchenState: item.kitchenState,
       })),
-    )
-    .sort((a, b) => {
-      const rank = { pending: 0, prepared: 1, packed: 2 };
-      return rank[a.kitchenState] - rank[b.kitchenState];
-    });
+    );
 
-  const outstanding = units.filter((unit) => unit.kitchenState !== 'packed').length;
-  const allergy = units.filter((unit) => unit.allergyFlag && unit.kitchenState !== 'packed').length;
+  const unpacked = units.filter((unit) => unit.kitchenState !== 'packed').length;
+  const allergyInProgress = units.filter(
+    (unit) => unit.allergyFlag && unit.kitchenState !== 'packed',
+  ).length;
 
   return (
     <div>
-      <PageHeader
-        eyebrow="Kitchen display"
-        title="Kitchen"
-        description={`Portion-level preparation for ${date}. Allergy instructions are always visible in red.`}
+      <PageHeader title="Kitchen" actions={<DateNav />} />
+      <StatStrip
+        stats={[
+          { label: 'Portions', value: units.length },
+          {
+            label: 'To finish',
+            value: unpacked,
+            tone: unpacked ? 'warning' : 'success',
+          },
+          {
+            label: 'Allergy portions not yet packed',
+            value: allergyInProgress,
+            tone: allergyInProgress ? 'destructive' : 'default',
+          },
+        ]}
       />
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-3">
-        <MetricCard label="Portions" value={units.length} />
-        <MetricCard
-          label="Outstanding"
-          value={outstanding}
-          tone={outstanding ? 'warning' : 'success'}
-        />
-        <MetricCard
-          label="Allergy alerts"
-          value={allergy}
-          tone={allergy ? 'destructive' : 'default'}
-        />
-      </div>
       <KitchenBoard units={units} />
     </div>
   );

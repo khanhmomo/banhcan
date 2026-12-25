@@ -7,7 +7,6 @@ import { Plus, Trash2, TriangleAlert } from 'lucide-react';
 import { createCustomerAction, updateCustomerAction } from '@/server/actions/operations';
 import type { CustomerDto } from '@/server/dto';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 
 type AddressDraft = {
@@ -21,8 +20,6 @@ type AddressDraft = {
   notes: string;
 };
 
-const inputClass = 'h-12 rounded-xl bg-background text-base';
-
 function blankAddress(): AddressDraft {
   return {
     id: '',
@@ -35,6 +32,8 @@ function blankAddress(): AddressDraft {
     notes: '',
   };
 }
+
+const labelClass = 'grid gap-1 text-xs font-medium text-muted-foreground';
 
 export function CustomerForm({ customer }: { customer?: CustomerDto }) {
   const router = useRouter();
@@ -78,148 +77,137 @@ export function CustomerForm({ customer }: { customer?: CustomerDto }) {
   }
 
   return (
-    <div className="grid max-w-3xl gap-5">
-      <Card>
-        <CardHeader>
-          <CardTitle>Contact</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-3 sm:grid-cols-2">
-          <label className="grid gap-1 text-sm font-bold">
+    <div className="grid max-w-2xl gap-4">
+      <section className="rounded-lg border border-border bg-card">
+        <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">Contact</h2>
+        <div className="grid gap-3 px-4 py-3 sm:grid-cols-2">
+          <label className={labelClass}>
             Name
             <Input
               value={displayName}
               onChange={(event) => setDisplayName(event.target.value)}
-              className={inputClass}
               autoComplete="off"
             />
           </label>
-          <label className="grid gap-1 text-sm font-bold">
+          <label className={labelClass}>
             Phone
             <Input
               value={phone}
               onChange={(event) => setPhone(event.target.value)}
-              className={inputClass}
               inputMode="tel"
               autoComplete="off"
               placeholder="(713) 555-0100"
             />
           </label>
-        </CardContent>
-      </Card>
+        </div>
+      </section>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Saved delivery addresses</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-4">
+      <section className="rounded-lg border border-border bg-card">
+        <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
+          Saved delivery addresses
+        </h2>
+        <div className="grid gap-3 px-4 py-3">
           {addresses.map((address, index) => (
-            <div key={index} className="grid gap-3 rounded-2xl border border-border p-4">
+            <div key={index} className="grid gap-2 rounded-md border border-border p-3">
               <div className="flex items-center justify-between gap-2">
-                <p className="font-black">Address {index + 1}</p>
-                <Button
+                <p className="text-xs font-medium text-muted-foreground">Address {index + 1}</p>
+                <button
                   type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-10 rounded-xl text-destructive"
+                  className="flex size-8 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-destructive/10 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring"
                   onClick={() =>
                     setAddresses((current) => current.filter((_, position) => position !== index))
                   }
                   aria-label={`Remove address ${index + 1}`}
                 >
-                  <Trash2 className="size-4" aria-hidden />
-                </Button>
+                  <Trash2 className="size-3.5" aria-hidden />
+                </button>
               </div>
-              <div className="grid gap-3 sm:grid-cols-[140px_1fr]">
-                <label className="grid gap-1 text-sm font-bold">
+              <div className="grid gap-2 sm:grid-cols-[8rem_1fr]">
+                <label className={labelClass}>
                   Label
                   <Input
                     value={address.label}
                     onChange={(event) => updateAddress(index, { label: event.target.value })}
-                    className={inputClass}
                   />
                 </label>
-                <label className="grid gap-1 text-sm font-bold">
+                <label className={labelClass}>
                   Street address
                   <Input
                     value={address.line1}
                     onChange={(event) => updateAddress(index, { line1: event.target.value })}
-                    className={inputClass}
                   />
                 </label>
               </div>
-              <div className="grid gap-3 sm:grid-cols-[1fr_100px_110px_110px]">
-                <label className="grid gap-1 text-sm font-bold">
+              <div className="grid gap-2 sm:grid-cols-[1fr_5rem_6rem_6rem]">
+                <label className={labelClass}>
                   City
                   <Input
                     value={address.city}
                     onChange={(event) => updateAddress(index, { city: event.target.value })}
-                    className={inputClass}
                   />
                 </label>
-                <label className="grid gap-1 text-sm font-bold">
+                <label className={labelClass}>
                   State
                   <Input
                     value={address.state}
                     onChange={(event) => updateAddress(index, { state: event.target.value })}
-                    className={inputClass}
                   />
                 </label>
-                <label className="grid gap-1 text-sm font-bold">
+                <label className={labelClass}>
                   ZIP
                   <Input
                     value={address.postalCode}
                     onChange={(event) => updateAddress(index, { postalCode: event.target.value })}
-                    className={inputClass}
                     inputMode="numeric"
                   />
                 </label>
-                <label className="grid gap-1 text-sm font-bold">
+                <label className={labelClass}>
                   Unit
                   <Input
                     value={address.unit}
                     onChange={(event) => updateAddress(index, { unit: event.target.value })}
-                    className={inputClass}
                   />
                 </label>
               </div>
-              <label className="grid gap-1 text-sm font-bold">
+              <label className={labelClass}>
                 Address notes
                 <Input
                   value={address.notes}
                   onChange={(event) => updateAddress(index, { notes: event.target.value })}
-                  className={inputClass}
                   placeholder="Gate code, parking notes…"
                 />
               </label>
             </div>
           ))}
-          <Button
-            type="button"
-            variant="outline"
-            className="h-12 rounded-xl font-bold"
-            onClick={() => setAddresses((current) => [...current, blankAddress()])}
-          >
-            <Plus className="size-4" aria-hidden />
-            Add address
-          </Button>
-        </CardContent>
-      </Card>
+          <div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setAddresses((current) => [...current, blankAddress()])}
+            >
+              <Plus aria-hidden />
+              Add address
+            </Button>
+          </div>
+        </div>
+      </section>
 
       {error ? (
-        <div className="flex items-start gap-2 rounded-2xl border border-destructive/40 bg-destructive/10 p-4 text-sm font-bold text-destructive">
+        <p
+          role="alert"
+          className="flex items-start gap-1.5 rounded-md border border-destructive/25 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+        >
           <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
           {error}
-        </div>
+        </p>
       ) : null}
 
-      <Button
-        type="button"
-        className="h-14 rounded-2xl text-lg font-black"
-        disabled={pending}
-        onClick={submit}
-      >
-        {pending ? 'Saving…' : customer ? 'Save customer' : 'Create customer'}
-      </Button>
+      <div>
+        <Button type="button" className="h-10 px-6" disabled={pending} onClick={submit}>
+          {pending ? 'Saving…' : customer ? 'Save customer' : 'Create customer'}
+        </Button>
+      </div>
     </div>
   );
 }

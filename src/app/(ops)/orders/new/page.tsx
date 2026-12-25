@@ -24,7 +24,7 @@ export default async function NewOrderPage({
   if (!getServerEnv().MONGODB_URI) {
     return (
       <div>
-        <PageHeader eyebrow="Order entry" title="New order" description="Create an order." />
+        <PageHeader title="New order" />
         <ConfigurationNotice />
       </div>
     );
@@ -32,11 +32,7 @@ export default async function NewOrderPage({
   const [products, customers] = await Promise.all([listActiveProducts(), listCustomers('', 15)]);
   return (
     <div>
-      <PageHeader
-        eyebrow="Order entry"
-        title="New order"
-        description={`Fast entry for ${date}. Each portion carries its own instructions and kitchen state.`}
-      />
+      <PageHeader title={`New order — ${date}`} />
       <OrderForm
         mode="create"
         products={products.map(productDto)}

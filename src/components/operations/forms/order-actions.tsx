@@ -53,20 +53,15 @@ export function OrderActions({
   return (
     <div className="grid gap-3">
       <div className="flex flex-wrap gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          className="h-11 rounded-xl font-bold"
-          disabled={pending}
-          onClick={duplicate}
-        >
+        <Button type="button" variant="outline" size="sm" disabled={pending} onClick={duplicate}>
           Duplicate order
         </Button>
         {!cancelOpen ? (
           <Button
             type="button"
-            variant="outline"
-            className="h-11 rounded-xl font-bold text-destructive"
+            variant="ghost"
+            size="sm"
+            className="text-destructive hover:bg-destructive/10"
             onClick={() => setCancelOpen(true)}
           >
             Cancel order
@@ -74,41 +69,38 @@ export function OrderActions({
         ) : null}
       </div>
       {cancelOpen ? (
-        <div className="grid gap-3 rounded-2xl border border-destructive/30 bg-destructive/5 p-4">
-          <label className="grid gap-1 text-sm font-bold">
-            Cancellation reason (required)
-            <Input
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-              className="h-12 rounded-xl bg-background"
-            />
-          </label>
+        <div className="grid gap-2.5 rounded-md border border-destructive/25 bg-destructive/5 p-3">
+          <Input
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            placeholder="Cancellation reason (required)"
+            aria-label="Cancellation reason"
+            className="h-9 text-sm"
+          />
           <div className="flex gap-2">
             <Button
               type="button"
               variant="destructive"
-              className="h-11 rounded-xl font-bold"
+              size="sm"
               disabled={pending || !reason.trim()}
               onClick={cancel}
             >
               Confirm cancellation
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              className="h-11 rounded-xl font-bold"
-              onClick={() => setCancelOpen(false)}
-            >
+            <Button type="button" variant="ghost" size="sm" onClick={() => setCancelOpen(false)}>
               Keep order
             </Button>
           </div>
         </div>
       ) : null}
       {error ? (
-        <div className="flex items-start gap-2 rounded-2xl border border-destructive/40 bg-destructive/10 p-3 text-sm font-bold text-destructive">
+        <p
+          role="alert"
+          className="flex items-start gap-1.5 rounded-md border border-destructive/25 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+        >
           <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
           {error}
-        </div>
+        </p>
       ) : null}
     </div>
   );

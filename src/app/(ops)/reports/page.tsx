@@ -1,18 +1,28 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 
 import { ConfigurationNotice } from '@/components/operations/configuration-notice';
-import { MetricCard } from '@/components/operations/metric-card';
+import { DateNav } from '@/components/operations/date-nav';
 import { PageHeader } from '@/components/operations/page-header';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { StatStrip } from '@/components/operations/stat-strip';
 import { getServerEnv } from '@/lib/env';
 import { formatCents } from '@/lib/money';
-import { formatDateTime, METHOD_LABELS } from '@/lib/labels';
+import { formatDateTime, formatPhone, METHOD_LABELS } from '@/lib/labels';
 import { requireSession } from '@/server/session';
 import { resolveBusinessDateParam } from '@/server/business-date';
-import { dailyReport } from '@/server/services/reports';
+import { dailyReport, listOutstandingOrders, receiptsTrend } from '@/server/services/reports';
 
 export const metadata: Metadata = { title: 'Reports' };
 export const dynamic = 'force-dynamic';
+
+const dayFormatter = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/Chicago',
+  weekday: 'short',
+});
+
+function shortDay(date: string) {
+  return dayFormatter.format(new Date(`${date}T12:00:00Z`));
+}
 
 export default async function ReportsPage({
   searchParams,
@@ -25,94 +35,188 @@ export default async function ReportsPage({
   if (!getServerEnv().MONGODB_URI) {
     return (
       <div>
-        <PageHeader
-          eyebrow="Operations reporting"
-          title="Reports"
-          description="Booked sales and actual receipts."
-        />
+        <PageHeader title="Reports" />
         <ConfigurationNotice />
       </div>
     );
   }
 
-  const report = await dailyReport(date);
+  const [report, trend, outstanding] = await Promise.all([
+    dailyReport(date),
+    receiptsTrend(date, 7),
+    listOutstandingOrders(),
+  ]);
+  const trendMax = Math.max(...trend.map((day) => Math.abs(day.cents)), 1);
 
   return (
     <div>
-      <PageHeader
-        eyebrow="Operations reporting"
-        title="Reports"
-        description={`Booked sales for ${date} are separate from actual receipts collected on ${date} — deposits for future orders appear on their receipt date.`}
+      <PageHeader title="Reports" actions={<DateNav />} />
+      <StatStrip
+        stats={[
+          {
+            label: `Booked ${date}`,
+            value: formatCents(report.bookedCents),
+          },
+          {
+            label: 'Orders',
+            value: `${report.orderCount}${report.canceledCount ? ` (+${report.canceledCount} canceled)` : ''}`,
+          },
+          { label: 'Received', value: formatCents(report.totalReceiptsCents), tone: 'success' },
+          {
+            label: 'Refunded',
+            value: formatCents(report.totalRefundsCents),
+            tone: report.totalRefundsCents ? 'warning' : 'default',
+          },
+          {
+            label: 'Outstanding',
+            value: formatCents(report.outstandingCents),
+            tone: report.outstandingCents ? 'warning' : 'default',
+          },
+          {
+            label: 'Portions',
+            value: `${report.portions.trays}T · ${report.portions.individual}I`,
+          },
+        ]}
       />
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <MetricCard
-          label="Booked sales"
-          value={formatCents(report.bookedCents)}
-          detail={`${report.orderCount} orders · ${report.canceledCount} canceled`}
-        />
-        <MetricCard label="Receipts today" value={formatCents(report.totalReceiptsCents)} />
-        <MetricCard
-          label="Refunds today"
-          value={formatCents(report.totalRefundsCents)}
-          tone={report.totalRefundsCents ? 'warning' : 'default'}
-        />
-        <MetricCard
-          label="Outstanding"
-          value={formatCents(report.outstandingCents)}
-          tone={report.outstandingCents ? 'warning' : 'success'}
-        />
-      </div>
 
-      <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
-        <Card>
-          <CardHeader>
-            <CardTitle>Receipts by method</CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-2 text-sm font-semibold">
-            {Object.entries(report.receiptsByMethod).map(([method, cents]) => (
-              <div key={method} className="flex justify-between rounded-xl bg-muted/40 px-4 py-3">
-                <span>{METHOD_LABELS[method]}</span>
-                <span className="font-black">{formatCents(cents)}</span>
-              </div>
-            ))}
-            <div className="mt-2 flex justify-between text-xs font-bold text-muted-foreground">
-              <span>
-                Portions: {report.portions.trays} trays · {report.portions.individual} individual
-              </span>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Payment events on {date}</CardTitle>
-          </CardHeader>
-          <CardContent className="grid max-h-96 gap-2 overflow-y-auto">
-            {report.events.map((event) => (
-              <div
-                key={event._id.toString()}
-                className="flex items-center justify-between gap-3 rounded-xl border border-border px-4 py-2.5 text-sm"
-              >
-                <div>
-                  <p className="font-bold">
-                    {event.kind === 'refund' ? 'Refund' : METHOD_LABELS[event.method]} ·{' '}
-                    {formatDateTime(event.receivedAt.toISOString())}
-                  </p>
-                  {event.reason ? (
-                    <p className="text-xs text-muted-foreground">{event.reason}</p>
-                  ) : null}
-                </div>
-                <span className="font-black">
-                  {event.kind === 'refund' ? '−' : ''}
-                  {formatCents(event.cents)}
+      <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
+        <section className="rounded-lg border border-border bg-card">
+          <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
+            Net receipts — 7 days
+          </h2>
+          <div className="flex h-44 items-end gap-2 px-4 pt-4 pb-2">
+            {trend.map((day) => (
+              <div key={day.date} className="flex min-w-0 flex-1 flex-col items-center gap-1.5">
+                <span className="text-[10px] font-medium text-muted-foreground tabular-nums">
+                  {day.cents ? formatCents(day.cents) : ''}
+                </span>
+                <div
+                  className="w-full max-w-10 rounded-sm bg-primary/85"
+                  style={{
+                    height: `${Math.max((Math.abs(day.cents) / trendMax) * 88, day.cents ? 5 : 2)}px`,
+                  }}
+                  role="img"
+                  aria-label={`${day.date}: ${formatCents(day.cents)}`}
+                />
+                <span className="text-[10px] text-muted-foreground">
+                  {shortDay(day.date)}
+                  <span className="ml-1 tabular-nums">{day.date.slice(8)}</span>
                 </span>
               </div>
             ))}
-            {!report.events.length ? (
-              <p className="text-sm text-muted-foreground">No payment events on this date.</p>
-            ) : null}
-          </CardContent>
-        </Card>
+          </div>
+        </section>
+
+        <section className="rounded-lg border border-border bg-card">
+          <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
+            Receipts by method — {date}
+          </h2>
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-border text-xs text-muted-foreground">
+                <th className="px-4 py-2 text-left font-medium">Method</th>
+                <th className="px-4 py-2 text-right font-medium">Received</th>
+                <th className="px-4 py-2 text-right font-medium">Refunded</th>
+                <th className="px-4 py-2 text-right font-medium">Net</th>
+              </tr>
+            </thead>
+            <tbody>
+              {Object.entries(report.receiptsByMethod).map(([method, cents]) => {
+                const refunded = report.refundsByMethod[method] ?? 0;
+                return (
+                  <tr key={method} className="border-b border-border/60 last:border-0">
+                    <td className="px-4 py-2 font-medium">{METHOD_LABELS[method]}</td>
+                    <td className="px-4 py-2 text-right tabular-nums">{formatCents(cents)}</td>
+                    <td className="px-4 py-2 text-right text-muted-foreground tabular-nums">
+                      {refunded ? `−${formatCents(refunded)}` : '—'}
+                    </td>
+                    <td className="px-4 py-2 text-right font-medium tabular-nums">
+                      {formatCents(cents - refunded)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </section>
+
+        <section className="rounded-lg border border-border bg-card">
+          <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
+            Outstanding balances
+          </h2>
+          {outstanding.length ? (
+            <ul className="divide-y divide-border/60">
+              {outstanding.map(({ order, balanceCents }) => (
+                <li key={order._id.toString()}>
+                  <Link
+                    href={`/orders/${order._id.toString()}`}
+                    className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm outline-none hover:bg-accent/50 focus-visible:bg-accent"
+                  >
+                    <div className="min-w-0">
+                      <span className="block truncate font-medium">
+                        {order.customerSnapshot.displayName}
+                      </span>
+                      <span className="text-xs text-muted-foreground tabular-nums">
+                        {order.orderNumber} · {order.businessDate} ·{' '}
+                        {formatPhone(order.customerSnapshot.phoneE164)}
+                      </span>
+                    </div>
+                    <span className="shrink-0 font-medium text-warning tabular-nums">
+                      {formatCents(balanceCents)}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="px-4 py-6 text-sm text-muted-foreground">No outstanding balances.</p>
+          )}
+        </section>
+
+        <section className="rounded-lg border border-border bg-card">
+          <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
+            Payment events — {date}
+          </h2>
+          {report.events.length ? (
+            <ul className="max-h-80 divide-y divide-border/60 overflow-y-auto">
+              {report.events.map((event) => (
+                <li
+                  key={event._id.toString()}
+                  className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm"
+                >
+                  <div className="min-w-0">
+                    <span className="font-medium">
+                      {event.kind === 'refund' ? 'Refund' : 'Receipt'} ·{' '}
+                      {METHOD_LABELS[event.method]}
+                    </span>
+                    <span className="ml-2 text-xs text-muted-foreground tabular-nums">
+                      {formatDateTime(event.receivedAt.toISOString())}
+                    </span>
+                    {event.reason ? (
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {event.reason}
+                      </span>
+                    ) : null}
+                  </div>
+                  <span
+                    className={
+                      event.kind === 'refund'
+                        ? 'shrink-0 font-medium text-warning tabular-nums'
+                        : 'shrink-0 font-medium tabular-nums'
+                    }
+                  >
+                    {event.kind === 'refund' ? '−' : ''}
+                    {formatCents(event.cents)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="px-4 py-6 text-sm text-muted-foreground">
+              No payment events on this date.
+            </p>
+          )}
+        </section>
       </div>
     </div>
   );

@@ -16,22 +16,29 @@ export default async function SignInPage() {
   const configured = Boolean(env.ACCESS_PASSCODE && env.SESSION_SECRET);
 
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-background p-6">
-      <div className="w-full max-w-md rounded-3xl border border-border bg-card p-8 shadow-sm">
-        <div className="flex size-14 items-center justify-center rounded-2xl bg-primary text-xl font-black text-primary-foreground">
-          BC
+    <main className="flex min-h-dvh items-center justify-center bg-background px-5 py-10">
+      <div className="w-full max-w-sm">
+        <div className="mb-8 flex items-center gap-2.5">
+          <span className="flex size-7 items-center justify-center rounded-md bg-primary text-xs font-bold text-primary-foreground">
+            BC
+          </span>
+          <span className="text-lg font-semibold tracking-tight text-foreground">Bánh Căn Ops</span>
         </div>
-        <h1 className="mt-5 text-2xl font-black tracking-tight text-foreground">Bánh Căn Ops</h1>
-        <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          Internal family operations. Enter the shared passcode to unlock this device. It stays
-          unlocked for 30 days.
-        </p>
         {configured ? (
-          <PasscodeForm />
+          <>
+            <h1 className="text-xl font-semibold tracking-tight text-foreground">
+              Unlock this device
+            </h1>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Enter the shared passcode. The device stays unlocked for 30 days.
+            </p>
+            <PasscodeForm />
+          </>
         ) : (
-          <div className="mt-6 rounded-2xl border border-warning/40 bg-warning/30 p-4 text-sm font-semibold text-foreground">
-            Access control is not configured. The owner must set ACCESS_PASSCODE and SESSION_SECRET
-            in the server environment. Access fails closed until then.
+          <div className="rounded-lg border border-warning/30 bg-warning/5 px-4 py-3 text-sm text-foreground">
+            Access control is not configured. The owner must set{' '}
+            <code className="text-xs">ACCESS_PASSCODE</code> and{' '}
+            <code className="text-xs">SESSION_SECRET</code> in the server environment.
           </div>
         )}
       </div>

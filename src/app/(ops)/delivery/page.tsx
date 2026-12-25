@@ -1,14 +1,15 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { CircleCheck, Clock, MapPin } from 'lucide-react';
 
 import { ConfigurationNotice } from '@/components/operations/configuration-notice';
-import { MetricCard } from '@/components/operations/metric-card';
+import { DateNav } from '@/components/operations/date-nav';
 import { PageHeader } from '@/components/operations/page-header';
-import { Badge } from '@/components/ui/badge';
-import { Card, CardContent } from '@/components/ui/card';
+import { StatStrip } from '@/components/operations/stat-strip';
 import { getServerEnv } from '@/lib/env';
 import { formatCents } from '@/lib/money';
 import { formatPhone } from '@/lib/labels';
+import { cn } from '@/lib/utils';
 import { requireSession } from '@/server/session';
 import { resolveBusinessDateParam } from '@/server/business-date';
 import { listOrdersWithPayments } from '@/server/services/orders';
@@ -27,130 +28,182 @@ export default async function DeliveryPage({
   if (!getServerEnv().MONGODB_URI) {
     return (
       <div>
-        <PageHeader
-          eyebrow="Delivery management"
-          title="Delivery"
-          description="Delivery queue and handoff details."
-        />
+        <PageHeader title="Delivery" />
         <ConfigurationNotice />
       </div>
     );
   }
 
   const rows = await listOrdersWithPayments(date);
-  const deliveries = rows.filter(
-    (row) => row.order.fulfillment === 'delivery' && row.order.state !== 'canceled',
-  );
-  const pickups = rows.filter(
-    (row) => row.order.fulfillment === 'pickup' && row.order.state !== 'canceled',
-  );
+  const active = rows.filter((row) => row.order.state !== 'canceled');
+  const deliveries = active
+    .filter((row) => row.order.fulfillment === 'delivery')
+    .sort((a, b) =>
+      (a.order.requestedWindow?.startLocal ?? '99:99').localeCompare(
+        b.order.requestedWindow?.startLocal ?? '99:99',
+      ),
+    );
+  const pickups = active
+    .filter((row) => row.order.fulfillment === 'pickup')
+    .sort((a, b) =>
+      (a.order.requestedWindow?.startLocal ?? '99:99').localeCompare(
+        b.order.requestedWindow?.startLocal ?? '99:99',
+      ),
+    );
+
+  const isReady = (row: (typeof rows)[number]) =>
+    row.order.items.length > 0 && row.order.items.every((item) => item.kitchenState === 'packed');
+  const readyCount = deliveries.filter(isReady).length;
   const dueCents = deliveries.reduce((sum, row) => sum + Math.max(row.balanceCents, 0), 0);
-  const readyCount = deliveries.filter((row) =>
-    row.order.items.every((item) => item.kitchenState === 'packed'),
-  ).length;
 
   return (
     <div>
-      <PageHeader
-        eyebrow="Delivery management"
-        title="Delivery"
-        description={`Deliveries for ${date}. Optimized trips and driver assignment arrive in M3 — this queue is the manual fallback.`}
+      <PageHeader title="Delivery" actions={<DateNav />} />
+      <StatStrip
+        stats={[
+          { label: 'Deliveries', value: deliveries.length },
+          {
+            label: 'Ready to leave',
+            value: `${readyCount}/${deliveries.length}`,
+            tone: readyCount === deliveries.length && deliveries.length ? 'success' : 'default',
+          },
+          {
+            label: 'To collect',
+            value: formatCents(dueCents),
+            tone: dueCents > 0 ? 'warning' : 'default',
+          },
+          { label: 'Pickups', value: pickups.length },
+        ]}
       />
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <MetricCard label="Deliveries" value={deliveries.length} />
-        <MetricCard label="Pickups" value={pickups.length} />
-        <MetricCard label="Ready to leave" value={`${readyCount}/${deliveries.length}`} />
-        <MetricCard
-          label="To collect"
-          value={formatCents(dueCents)}
-          tone={dueCents > 0 ? 'warning' : 'success'}
-        />
-      </div>
 
-      <div className="grid gap-3">
+      <div className="grid gap-2.5">
         {deliveries.map((row) => {
-          const packed = row.order.items.every((item) => item.kitchenState === 'packed');
+          const ready = isReady(row);
+          const address = row.order.addressSnapshot;
+          const trays = row.order.items.filter((item) => item.productSku === 'TRAY').length;
+          const individuals = row.order.items.filter(
+            (item) => item.productSku === 'INDIVIDUAL',
+          ).length;
           return (
             <Link
               key={row.order._id.toString()}
               href={`/orders/${row.order._id.toString()}`}
-              className="block rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="block rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <Card className="transition-colors hover:border-primary/40">
-                <CardContent className="grid gap-2 p-4 sm:p-5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-base font-black">{row.order.customerSnapshot.displayName}</p>
-                    <div className="flex items-center gap-2">
-                      <Badge variant={packed ? 'success' : 'warning'}>
-                        {packed ? 'Ready' : 'Preparing'}
-                      </Badge>
-                      {row.balanceCents > 0 ? (
-                        <Badge variant="destructive">Collect {formatCents(row.balanceCents)}</Badge>
-                      ) : (
-                        <Badge variant="success">Paid</Badge>
-                      )}
-                    </div>
+              <article className="rounded-lg border border-border bg-card px-4 py-3 transition-colors hover:border-input">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <div className="flex min-w-0 items-baseline gap-2">
+                    <span className="truncate text-sm font-semibold text-foreground">
+                      {row.order.customerSnapshot.displayName}
+                    </span>
+                    <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                      {row.order.orderNumber}
+                    </span>
                   </div>
-                  {row.order.addressSnapshot ? (
-                    <p className="text-sm font-semibold">
-                      {row.order.addressSnapshot.line1}
-                      {row.order.addressSnapshot.unit
-                        ? ` ${row.order.addressSnapshot.unit}`
-                        : ''}, {row.order.addressSnapshot.city}, {row.order.addressSnapshot.state}{' '}
-                      {row.order.addressSnapshot.postalCode}
-                    </p>
+                  <div className="flex shrink-0 items-center gap-3 text-xs">
+                    {row.order.requestedWindow ? (
+                      <span className="flex items-center gap-1 font-medium text-foreground tabular-nums">
+                        <Clock className="size-3.5 text-muted-foreground" aria-hidden />
+                        {row.order.requestedWindow.startLocal}
+                        {row.order.requestedWindow.endLocal
+                          ? `–${row.order.requestedWindow.endLocal}`
+                          : ''}
+                      </span>
+                    ) : null}
+                    <span
+                      className={cn(
+                        'flex items-center gap-1 font-medium',
+                        ready ? 'text-success' : 'text-warning',
+                      )}
+                    >
+                      {ready ? <CircleCheck className="size-3.5" aria-hidden /> : null}
+                      {ready ? 'Ready' : 'Preparing'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+                  {address ? (
+                    <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
+                      <MapPin className="size-3.5 shrink-0" aria-hidden />
+                      <span className="truncate">
+                        {address.line1}
+                        {address.unit ? ` ${address.unit}` : ''}, {address.city}
+                      </span>
+                    </span>
                   ) : null}
-                  <p className="text-sm text-muted-foreground">
-                    {row.order.orderNumber} · {formatPhone(row.order.customerSnapshot.phoneE164)}
-                    {row.order.requestedWindow
-                      ? ` · window ${row.order.requestedWindow.startLocal}–${row.order.requestedWindow.endLocal}`
-                      : ''}
+                  <span className="text-muted-foreground tabular-nums">
+                    {formatPhone(row.order.customerSnapshot.phoneE164)}
+                  </span>
+                  <span className="text-muted-foreground">
+                    {[
+                      trays ? `${trays} tray${trays > 1 ? 's' : ''}` : '',
+                      individuals ? `${individuals} portion${individuals > 1 ? 's' : ''}` : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                  {row.balanceCents > 0 ? (
+                    <span className="font-semibold text-warning tabular-nums">
+                      Collect {formatCents(row.balanceCents)}
+                    </span>
+                  ) : (
+                    <span className="font-medium text-success">Paid in full</span>
+                  )}
+                </div>
+
+                {row.order.deliveryInstructions ? (
+                  <p className="mt-2 rounded-md bg-muted/60 px-2.5 py-1.5 text-xs leading-5 text-foreground">
+                    {row.order.deliveryInstructions}
                   </p>
-                  {row.order.deliveryInstructions ? (
-                    <p className="rounded-xl bg-muted/50 p-3 text-sm font-semibold">
-                      {row.order.deliveryInstructions}
-                    </p>
-                  ) : null}
-                  <p className="text-xs font-bold text-muted-foreground">
-                    Handoff: {row.order.items.map((item) => `${item.productName}`).join(' · ')}
-                  </p>
-                </CardContent>
-              </Card>
+                ) : null}
+              </article>
             </Link>
           );
         })}
         {!deliveries.length ? (
-          <Card>
-            <CardContent className="p-8 text-center text-sm text-muted-foreground">
-              No deliveries scheduled for this date.
-            </CardContent>
-          </Card>
+          <p className="rounded-lg border border-border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
+            No deliveries scheduled for this date.
+          </p>
         ) : null}
       </div>
 
       {pickups.length ? (
-        <div className="mt-8">
-          <h2 className="mb-3 text-lg font-black">Pickups</h2>
-          <div className="grid gap-2">
+        <section className="mt-6">
+          <h2 className="mb-2 text-sm font-semibold text-foreground">Pickups</h2>
+          <div className="overflow-hidden rounded-lg border border-border bg-card">
             {pickups.map((row) => (
               <Link
                 key={row.order._id.toString()}
                 href={`/orders/${row.order._id.toString()}`}
-                className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex items-center justify-between gap-3 border-b border-border/60 px-4 py-2.5 text-sm outline-none last:border-0 hover:bg-accent/50 focus-visible:bg-accent"
               >
-                <span className="font-bold">
-                  {row.order.customerSnapshot.displayName} · {row.order.orderNumber}
-                </span>
+                <div className="min-w-0">
+                  <span className="font-medium">{row.order.customerSnapshot.displayName}</span>
+                  <span className="ml-2 text-xs text-muted-foreground tabular-nums">
+                    {row.order.orderNumber}
+                    {row.order.requestedWindow?.startLocal
+                      ? ` · ${row.order.requestedWindow.startLocal}`
+                      : ''}
+                  </span>
+                </div>
                 {row.balanceCents > 0 ? (
-                  <Badge variant="destructive">Collect {formatCents(row.balanceCents)}</Badge>
+                  <span className="shrink-0 text-sm font-semibold text-warning tabular-nums">
+                    Collect {formatCents(row.balanceCents)}
+                  </span>
                 ) : (
-                  <Badge variant="success">Paid</Badge>
+                  <span className="shrink-0 text-sm font-medium text-success">Paid</span>
                 )}
               </Link>
             ))}
           </div>
-        </div>
+        </section>
       ) : null}
+
+      <p className="mt-6 text-xs text-muted-foreground">
+        Route planning and trip tracking are not available yet; this queue is the working delivery
+        list.
+      </p>
     </div>
   );
 }

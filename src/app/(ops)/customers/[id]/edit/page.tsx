@@ -23,11 +23,7 @@ export default async function EditCustomerPage({ params }: { params: Promise<{ i
   }
   return (
     <div>
-      <PageHeader
-        eyebrow="Customer management"
-        title={`Edit ${customer.displayName}`}
-        description="Changes apply to future orders only. Past orders keep their original customer and address snapshots."
-      />
+      <PageHeader title={`Edit ${customer.displayName}`} />
       <CustomerForm customer={customerDto(customer)} />
     </div>
   );

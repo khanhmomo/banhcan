@@ -1,16 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { Suspense } from 'react';
-import { LogOut, TriangleAlert } from 'lucide-react';
+import { usePathname } from 'next/navigation';
+import { Lock, TriangleAlert } from 'lucide-react';
 
 import { operationsNavItems } from '@/config/navigation';
-import { businessDate } from '@/domain/operations';
 import { cn } from '@/lib/utils';
 import { lockDevice } from '@/server/auth-actions';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 
 export type ShellIntegrationStatus = {
   database: boolean;
@@ -24,105 +20,56 @@ function isActive(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-function Brand() {
+function Wordmark({ compact = false }: { compact?: boolean }) {
   return (
     <Link
       href="/orders"
-      className="group flex min-h-11 items-center gap-3 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="flex items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-primary text-base font-black tracking-tight text-primary-foreground shadow-sm">
+      <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-primary text-[11px] font-bold text-primary-foreground">
         BC
       </span>
-      <span className="min-w-0">
-        <span className="block truncate text-base font-black tracking-tight text-foreground">
-          Bánh Căn Ops
-        </span>
-        <span className="block text-xs font-semibold tracking-[0.18em] text-muted-foreground uppercase">
-          Restaurant operations
-        </span>
+      <span
+        className={cn(
+          'truncate font-semibold tracking-tight text-foreground',
+          compact ? 'text-[15px]' : 'text-base',
+        )}
+      >
+        Bánh Căn Ops
       </span>
     </Link>
-  );
-}
-
-function BusinessDateControlInner() {
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const paramDate = searchParams.get('date');
-  const value = paramDate ?? businessDate(new Date().toISOString());
-
-  function navigate(nextDate: string) {
-    if (!nextDate) return;
-    const params = new URLSearchParams(searchParams.toString());
-    params.set('date', nextDate);
-    router.replace(`${pathname}?${params.toString()}`);
-  }
-
-  return (
-    <div className="flex items-end gap-2">
-      <label className="grid flex-1 gap-1 text-xs font-bold text-muted-foreground">
-        Business date
-        <Input
-          type="date"
-          aria-label="Business date"
-          value={value}
-          onChange={(event) => navigate(event.target.value)}
-          className="bg-background"
-        />
-      </label>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="h-11 rounded-xl px-3"
-        onClick={() => navigate(businessDate(new Date().toISOString()))}
-      >
-        Today
-      </Button>
-    </div>
-  );
-}
-
-function BusinessDateControl() {
-  return (
-    <Suspense fallback={<div className="h-16 rounded-xl bg-muted/40" />}>
-      <BusinessDateControlInner />
-    </Suspense>
-  );
-}
-
-function DeviceCard({ deviceLabel }: { deviceLabel: string }) {
-  return (
-    <section className="rounded-2xl border border-border bg-card p-4">
-      <p className="truncate text-sm font-black text-foreground">{deviceLabel}</p>
-      <p className="text-xs text-muted-foreground">Authorized shared device</p>
-      <form action={lockDevice} className="mt-3">
-        <Button type="submit" variant="outline" size="sm" className="h-10 w-full rounded-xl">
-          <LogOut className="size-4" aria-hidden />
-          Lock device
-        </Button>
-      </form>
-    </section>
   );
 }
 
 function ConfigurationWarning({ status }: { status: ShellIntegrationStatus }) {
   if (status.database && status.auth) return null;
   return (
-    <section className="rounded-2xl border border-warning/40 bg-warning/30 p-4 text-sm">
-      <div className="flex items-start gap-2">
-        <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-        <div>
-          <h2 className="font-black">Configuration incomplete</h2>
-          <p className="mt-1 leading-5 text-muted-foreground">
-            {!status.database ? 'MongoDB is not configured. ' : ''}
-            {!status.auth ? 'Access control (passcode) is not configured. ' : ''}
-            Operations fail closed until the owner completes setup.
-          </p>
-        </div>
-      </div>
-    </section>
+    <div className="mx-4 mb-3 flex items-start gap-2 rounded-md border border-warning/30 bg-warning/5 px-3 py-2 text-xs leading-5 text-foreground">
+      <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-warning" aria-hidden />
+      <span>
+        {!status.database ? 'MongoDB is not configured. ' : ''}
+        {!status.auth ? 'Access passcode is not configured. ' : ''}
+        Operations are unavailable until setup is complete.
+      </span>
+    </div>
+  );
+}
+
+function LockButton({ full = false }: { full?: boolean }) {
+  return (
+    <form action={lockDevice}>
+      <button
+        type="submit"
+        className={cn(
+          'flex items-center justify-center gap-1.5 rounded-md text-xs font-medium text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
+          full ? 'h-9 w-full border border-border' : 'size-9',
+        )}
+        aria-label="Lock device"
+      >
+        <Lock className="size-3.5" aria-hidden />
+        {full ? 'Lock device' : null}
+      </button>
+    </form>
   );
 }
 
@@ -141,15 +88,18 @@ export function AppShell({
     <div className="min-h-dvh bg-background text-foreground">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-3 focus:rounded-lg focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground"
+        className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-3 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground"
       >
         Skip to content
       </a>
-      <div className="mx-auto flex min-h-dvh w-full max-w-[1600px]">
-        <aside className="sticky top-0 hidden h-dvh w-72 shrink-0 flex-col gap-5 overflow-y-auto border-r border-border bg-sidebar px-5 py-6 lg:flex">
-          <Brand />
-          <BusinessDateControl />
-          <nav aria-label="Operations" className="grid gap-1.5">
+
+      <div className="flex min-h-dvh w-full">
+        {/* Desktop sidebar */}
+        <aside className="sticky top-0 hidden h-dvh w-56 shrink-0 flex-col border-r border-sidebar-border bg-sidebar lg:flex">
+          <div className="border-b border-sidebar-border px-4 py-3.5">
+            <Wordmark />
+          </div>
+          <nav aria-label="Operations" className="flex-1 px-2 py-2">
             {operationsNavItems.map((item) => {
               const active = isActive(pathname, item.href);
               const Icon = item.icon;
@@ -159,59 +109,59 @@ export function AppShell({
                   href={item.href}
                   aria-current={active ? 'page' : undefined}
                   className={cn(
-                    'flex min-h-12 items-center gap-3 rounded-xl px-3 text-sm font-bold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    'flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     active
-                      ? 'bg-primary text-primary-foreground shadow-sm'
-                      : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                      ? 'bg-accent font-medium text-foreground'
+                      : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
                   )}
                 >
-                  <Icon className="size-5 shrink-0" aria-hidden />
+                  <Icon className="size-4 shrink-0" strokeWidth={active ? 2.2 : 1.8} aria-hidden />
                   <span>{item.label}</span>
+                  {active ? (
+                    <span aria-hidden className="ml-auto size-1.5 rounded-full bg-primary" />
+                  ) : null}
                 </Link>
               );
             })}
           </nav>
-          <div className="mt-auto grid gap-3">
+          <div className="px-3">
             <ConfigurationWarning status={integrationStatus} />
-            <DeviceCard deviceLabel={deviceLabel} />
+          </div>
+          <div className="border-t border-sidebar-border px-3 py-3">
+            <p className="mb-2 truncate px-1 text-xs text-muted-foreground" title={deviceLabel}>
+              {deviceLabel}
+            </p>
+            <LockButton full />
           </div>
         </aside>
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="sticky top-0 z-30 border-b border-border bg-background/90 px-4 py-3 backdrop-blur lg:hidden">
-            <div className="flex items-center justify-between gap-3">
-              <Brand />
-              <form action={lockDevice}>
-                <Button
-                  type="submit"
-                  variant="outline"
-                  size="sm"
-                  className="h-10 rounded-xl px-3"
-                  aria-label="Lock device"
-                >
-                  <LogOut className="size-4" aria-hidden />
-                </Button>
-              </form>
+          {/* Mobile/tablet top bar */}
+          <header className="sticky top-0 z-30 border-b border-border bg-card lg:hidden">
+            <div className="flex h-12 items-center justify-between px-4 pt-[env(safe-area-inset-top)]">
+              <Wordmark compact />
+              <LockButton />
             </div>
-            <div className="mt-3">
-              <BusinessDateControl />
-            </div>
-            <ConfigurationWarning status={integrationStatus} />
           </header>
+          <div className="lg:hidden">
+            <ConfigurationWarning status={integrationStatus} />
+          </div>
+
           <main
             id="main-content"
-            className="min-w-0 flex-1 px-4 pt-5 pb-28 sm:px-6 lg:px-8 lg:pb-10"
+            className="min-w-0 flex-1 px-4 pt-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:px-5 lg:px-6 lg:pt-5 lg:pb-8"
           >
-            {children}
+            <div className="mx-auto w-full max-w-6xl">{children}</div>
           </main>
         </div>
       </div>
 
+      {/* Mobile bottom navigation */}
       <nav
         aria-label="Operations"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
-        <div className="grid grid-cols-5">
+        <div className="grid h-14 grid-cols-5">
           {operationsNavItems.map((item) => {
             const active = isActive(pathname, item.href);
             const Icon = item.icon;
@@ -221,11 +171,11 @@ export function AppShell({
                 href={item.href}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
-                  'flex min-h-16 flex-col items-center justify-center gap-1 text-[11px] font-bold outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  'flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   active ? 'text-primary' : 'text-muted-foreground',
                 )}
               >
-                <Icon className="size-5" aria-hidden />
+                <Icon className="size-5" strokeWidth={active ? 2.2 : 1.8} aria-hidden />
                 {item.shortLabel}
               </Link>
             );

@@ -1,11 +1,10 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { Plus } from 'lucide-react';
+import { Plus, Search } from 'lucide-react';
 
 import { ConfigurationNotice } from '@/components/operations/configuration-notice';
 import { PageHeader } from '@/components/operations/page-header';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { getServerEnv } from '@/lib/env';
 import { formatPhone } from '@/lib/labels';
@@ -26,11 +25,7 @@ export default async function CustomersPage({
   if (!getServerEnv().MONGODB_URI) {
     return (
       <div>
-        <PageHeader
-          eyebrow="Customer management"
-          title="Customers"
-          description="Search customers and manage saved addresses."
-        />
+        <PageHeader title="Customers" />
         <ConfigurationNotice />
       </div>
     );
@@ -40,58 +35,58 @@ export default async function CustomersPage({
   return (
     <div>
       <PageHeader
-        eyebrow="Customer management"
         title="Customers"
-        description="Search by name or phone. Editing a customer never changes past orders — every order keeps its own snapshot."
-      />
-      <div className="mb-5 flex flex-col gap-3 sm:flex-row">
-        <form action="/customers" className="flex flex-1 gap-2">
-          <Input
-            name="q"
-            defaultValue={query}
-            placeholder="Search name or phone"
-            aria-label="Search customers"
-            className="h-12 rounded-xl bg-card"
-          />
-          <Button type="submit" variant="outline" className="h-12 rounded-xl font-bold">
-            Search
+        actions={
+          <Button asChild size="sm" className="h-9">
+            <Link href="/customers/new">
+              <Plus aria-hidden />
+              New customer
+            </Link>
           </Button>
-        </form>
-        <Button asChild className="h-12 rounded-xl font-black">
-          <Link href="/customers/new">
-            <Plus className="size-4" aria-hidden />
-            New customer
-          </Link>
-        </Button>
-      </div>
+        }
+      />
+      <form action="/customers" className="relative mb-4 max-w-sm">
+        <Search
+          className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+          aria-hidden
+        />
+        <Input
+          name="q"
+          defaultValue={query}
+          placeholder="Search name or phone"
+          aria-label="Search customers"
+          className="h-9 pl-8"
+        />
+      </form>
 
-      <div className="grid gap-3">
+      <div className="overflow-hidden rounded-lg border border-border bg-card">
         {customers.map((customer) => (
           <Link
             key={customer._id.toString()}
             href={`/customers/${customer._id.toString()}`}
-            className="block rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex items-center justify-between gap-3 border-b border-border/60 px-4 py-2.5 outline-none last:border-0 hover:bg-accent/50 focus-visible:bg-accent"
           >
-            <Card className="transition-colors hover:border-primary/40">
-              <CardContent className="flex flex-wrap items-center gap-x-5 gap-y-1 p-4 sm:p-5">
-                <div className="min-w-0 flex-1 basis-48">
-                  <p className="truncate text-base font-black">{customer.displayName}</p>
-                  <p className="text-sm text-muted-foreground">{formatPhone(customer.phoneE164)}</p>
-                </div>
-                <p className="text-sm font-semibold text-muted-foreground">
-                  {customer.savedAddresses.length} saved{' '}
-                  {customer.savedAddresses.length === 1 ? 'address' : 'addresses'}
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium">{customer.displayName}</p>
+              <p className="text-xs text-muted-foreground tabular-nums">
+                {formatPhone(customer.phoneE164)}
+              </p>
+            </div>
+            <div className="shrink-0 text-right">
+              {customer.savedAddresses[0] ? (
+                <p className="max-w-44 truncate text-xs text-muted-foreground sm:max-w-64">
+                  {customer.savedAddresses[0].line1}, {customer.savedAddresses[0].city}
                 </p>
-              </CardContent>
-            </Card>
+              ) : (
+                <p className="text-xs text-muted-foreground">No saved address</p>
+              )}
+            </div>
           </Link>
         ))}
         {!customers.length ? (
-          <Card>
-            <CardContent className="p-8 text-center text-sm text-muted-foreground">
-              No customers found{query ? ` for “${query}”` : ''}.
-            </CardContent>
-          </Card>
+          <p className="px-4 py-10 text-center text-sm text-muted-foreground">
+            No customers found{query ? ` for “${query}”` : ''}.
+          </p>
         ) : null}
       </div>
     </div>

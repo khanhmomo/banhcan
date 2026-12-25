@@ -1,17 +1,16 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { Pencil } from 'lucide-react';
+import { Pencil, TriangleAlert } from 'lucide-react';
 
 import { ConfigurationNotice } from '@/components/operations/configuration-notice';
 import { OrderActions } from '@/components/operations/forms/order-actions';
 import { PaymentPanel } from '@/components/operations/forms/payment-panel';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { getServerEnv } from '@/lib/env';
 import { formatCents } from '@/lib/money';
-import { formatPhone, formatTime, PROTEIN_LABELS, STATE_LABELS } from '@/lib/labels';
+import { formatPhone, formatDateTime, PROTEIN_LABELS, STATE_LABELS } from '@/lib/labels';
+import { cn } from '@/lib/utils';
 import { requireSession } from '@/server/session';
 import { paymentDto } from '@/server/dto';
 import { ServiceError } from '@/server/services/errors';
@@ -20,6 +19,18 @@ import { listPaymentsForOrder, netPaymentCents, orderTotalCents } from '@/server
 
 export const metadata: Metadata = { title: 'Order detail' };
 export const dynamic = 'force-dynamic';
+
+const kitchenStateLabel: Record<string, string> = {
+  pending: 'Pending',
+  prepared: 'Prepared',
+  packed: 'Packed',
+};
+
+const kitchenStateTone: Record<string, string> = {
+  pending: 'text-muted-foreground',
+  prepared: 'text-warning',
+  packed: 'text-success',
+};
 
 export default async function OrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
   await requireSession();
@@ -36,153 +47,173 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   const payments = await listPaymentsForOrder(order._id);
   const totalCents = orderTotalCents(order);
   const paidCents = netPaymentCents(payments);
+  const subtotalCents = order.items.reduce((sum, item) => sum + item.unitPriceCents, 0);
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[1fr_380px] lg:items-start">
-      <div className="grid min-w-0 gap-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <p className="text-xs font-black tracking-[0.2em] text-primary uppercase">Order</p>
-            <h1 className="mt-1 text-3xl font-black tracking-tight">{order.orderNumber}</h1>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Scheduled for {order.businessDate} ·{' '}
-              <span className="capitalize">{order.fulfillment}</span>
-              {order.requestedWindow
-                ? ` · ${order.requestedWindow.startLocal}–${order.requestedWindow.endLocal}`
-                : ''}
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <Badge variant={order.state === 'canceled' ? 'destructive' : 'secondary'}>
-              {STATE_LABELS[order.state]}
-            </Badge>
-            {order.state === 'open' ? (
-              <Button asChild variant="outline" className="h-11 rounded-xl font-bold">
-                <Link href={`/orders/${order._id.toString()}/edit`}>
-                  <Pencil className="size-4" aria-hidden />
-                  Edit
-                </Link>
-              </Button>
-            ) : null}
-          </div>
+    <div>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h1 className="text-lg font-semibold tracking-tight tabular-nums">{order.orderNumber}</h1>
+          <span className="text-sm text-muted-foreground">
+            {order.businessDate} · <span className="capitalize">{order.fulfillment}</span>
+            {order.requestedWindow
+              ? ` · ${order.requestedWindow.startLocal}${order.requestedWindow.endLocal ? `–${order.requestedWindow.endLocal}` : ''}`
+              : ''}
+          </span>
+          <span
+            className={cn(
+              'text-xs font-medium',
+              order.state === 'canceled' ? 'text-destructive' : 'text-muted-foreground',
+            )}
+          >
+            {STATE_LABELS[order.state]}
+          </span>
         </div>
-
-        {order.state === 'canceled' ? (
-          <Card className="border-destructive/40 bg-destructive/5">
-            <CardContent className="p-4 text-sm font-bold text-destructive">
-              Canceled{order.cancellationReason ? `: ${order.cancellationReason}` : ''}
-            </CardContent>
-          </Card>
+        {order.state === 'open' ? (
+          <Button asChild variant="outline" size="sm" className="h-8">
+            <Link href={`/orders/${order._id.toString()}/edit`}>
+              <Pencil className="size-3.5" aria-hidden />
+              Edit
+            </Link>
+          </Button>
         ) : null}
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Customer</CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-2 text-sm">
-            <p className="text-base font-black">{order.customerSnapshot.displayName}</p>
-            <p className="text-muted-foreground">{formatPhone(order.customerSnapshot.phoneE164)}</p>
-            {order.addressSnapshot ? (
-              <p className="font-semibold">
-                {order.addressSnapshot.line1}
-                {order.addressSnapshot.unit ? ` ${order.addressSnapshot.unit}` : ''},{' '}
-                {order.addressSnapshot.city}, {order.addressSnapshot.state}{' '}
-                {order.addressSnapshot.postalCode}
-              </p>
-            ) : null}
-            {order.deliveryInstructions ? (
-              <p className="rounded-xl bg-muted/50 p-3 font-semibold">
-                Delivery: {order.deliveryInstructions}
-              </p>
-            ) : null}
-            {order.customerNotes ? (
-              <p className="rounded-xl bg-muted/50 p-3 font-semibold">
-                Notes: {order.customerNotes}
-              </p>
-            ) : null}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Portions</CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-3">
-            {order.items.map((item, index) => (
-              <div
-                key={item.itemId}
-                className={`rounded-2xl border p-4 ${
-                  item.allergyFlag
-                    ? 'border-destructive/50 bg-destructive/5'
-                    : item.note
-                      ? 'border-warning/50 bg-warning/15'
-                      : 'border-border'
-                }`}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="font-black">
-                    {index + 1}. {item.productName}
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <Badge variant="outline">{PROTEIN_LABELS[item.proteinOption]}</Badge>
-                    <Badge
-                      variant={
-                        item.kitchenState === 'packed'
-                          ? 'success'
-                          : item.kitchenState === 'prepared'
-                            ? 'secondary'
-                            : 'warning'
-                      }
-                    >
-                      {item.kitchenState}
-                    </Badge>
-                    <span className="font-black">{formatCents(item.unitPriceCents)}</span>
-                  </div>
-                </div>
-                {item.note ? (
-                  <p
-                    className={`mt-2 text-base font-black tracking-wide ${
-                      item.allergyFlag ? 'text-destructive' : 'text-foreground'
-                    }`}
-                  >
-                    {item.allergyFlag ? 'ALLERGY — ' : ''}
-                    {item.note}
-                  </p>
-                ) : null}
-              </div>
-            ))}
-            <div className="grid gap-1 border-t border-border pt-3 text-sm font-semibold">
-              <div className="flex justify-between">
-                <span>Delivery fee</span>
-                <span>{formatCents(order.feeCents)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Discount</span>
-                <span>−{formatCents(order.discountCents)}</span>
-              </div>
-              <div className="flex justify-between text-lg font-black">
-                <span>Total</span>
-                <span>{formatCents(totalCents)}</span>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <OrderActions orderId={order._id.toString()} version={order.version} state={order.state} />
-
-        <p className="text-xs text-muted-foreground">
-          Created {formatTime(order.createdAt.toISOString())} · v{order.version}
-        </p>
       </div>
 
-      <div className="lg:sticky lg:top-6">
-        <PaymentPanel
-          orderId={order._id.toString()}
-          payments={payments.map(paymentDto)}
-          totalCents={totalCents}
-          paidCents={paidCents}
-          disabled={order.state === 'canceled'}
-        />
+      {order.state === 'canceled' ? (
+        <p className="mb-4 flex items-start gap-1.5 rounded-md border border-destructive/25 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+          <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+          Canceled{order.cancellationReason ? ` — ${order.cancellationReason}` : ''}
+        </p>
+      ) : null}
+
+      <div className="grid gap-4 lg:grid-cols-[1fr_340px] lg:items-start">
+        <div className="grid min-w-0 gap-4">
+          {/* Customer */}
+          <section className="rounded-lg border border-border bg-card">
+            <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">Customer</h2>
+            <div className="grid gap-1.5 px-4 py-3 text-sm">
+              <p className="font-medium">{order.customerSnapshot.displayName}</p>
+              <p className="text-muted-foreground tabular-nums">
+                {formatPhone(order.customerSnapshot.phoneE164)}
+              </p>
+              {order.addressSnapshot ? (
+                <p className="text-muted-foreground">
+                  {order.addressSnapshot.line1}
+                  {order.addressSnapshot.unit ? ` ${order.addressSnapshot.unit}` : ''},{' '}
+                  {order.addressSnapshot.city}, {order.addressSnapshot.state}{' '}
+                  {order.addressSnapshot.postalCode}
+                </p>
+              ) : null}
+              {order.deliveryInstructions ? (
+                <p className="mt-1 rounded-md bg-muted/60 px-2.5 py-1.5 text-xs leading-5">
+                  <span className="font-medium">Delivery:</span> {order.deliveryInstructions}
+                </p>
+              ) : null}
+              {order.customerNotes ? (
+                <p className="mt-1 rounded-md bg-muted/60 px-2.5 py-1.5 text-xs leading-5">
+                  <span className="font-medium">Notes:</span> {order.customerNotes}
+                </p>
+              ) : null}
+            </div>
+          </section>
+
+          {/* Portions */}
+          <section className="rounded-lg border border-border bg-card">
+            <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">Portions</h2>
+            <ul className="divide-y divide-border/60">
+              {order.items.map((item, index) => (
+                <li key={item.itemId} className="px-4 py-2.5">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                    <div className="flex min-w-0 items-baseline gap-2">
+                      <span className="text-xs text-muted-foreground tabular-nums">
+                        {index + 1}
+                      </span>
+                      <span className="text-sm font-medium">{item.productName}</span>
+                      {item.proteinOption !== 'regular' ? (
+                        <span className="text-xs text-muted-foreground">
+                          {PROTEIN_LABELS[item.proteinOption]}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="flex shrink-0 items-baseline gap-3">
+                      <span
+                        className={cn('text-xs font-medium', kitchenStateTone[item.kitchenState])}
+                      >
+                        {kitchenStateLabel[item.kitchenState]}
+                      </span>
+                      <span className="text-sm font-medium tabular-nums">
+                        {formatCents(item.unitPriceCents)}
+                      </span>
+                    </div>
+                  </div>
+                  {item.note ? (
+                    <p
+                      className={cn(
+                        'mt-1 flex items-start gap-1 text-sm leading-snug',
+                        item.allergyFlag
+                          ? 'font-semibold text-destructive'
+                          : 'text-muted-foreground',
+                      )}
+                    >
+                      {item.allergyFlag ? (
+                        <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                      ) : null}
+                      {item.allergyFlag ? 'Allergy: ' : ''}
+                      {item.note}
+                    </p>
+                  ) : item.allergyFlag ? (
+                    <p className="mt-1 flex items-start gap-1 text-sm font-semibold text-destructive">
+                      <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                      Allergy flagged — confirm instructions with the customer
+                    </p>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+            <dl className="grid gap-1 border-t border-border px-4 py-3 text-sm">
+              <div className="flex justify-between text-muted-foreground">
+                <dt>Subtotal</dt>
+                <dd className="tabular-nums">{formatCents(subtotalCents)}</dd>
+              </div>
+              {order.feeCents ? (
+                <div className="flex justify-between text-muted-foreground">
+                  <dt>Delivery fee</dt>
+                  <dd className="tabular-nums">{formatCents(order.feeCents)}</dd>
+                </div>
+              ) : null}
+              {order.discountCents ? (
+                <div className="flex justify-between text-muted-foreground">
+                  <dt>Discount</dt>
+                  <dd className="tabular-nums">−{formatCents(order.discountCents)}</dd>
+                </div>
+              ) : null}
+              <div className="mt-1 flex justify-between border-t border-border/60 pt-1.5 font-semibold">
+                <dt>Total</dt>
+                <dd className="tabular-nums">{formatCents(totalCents)}</dd>
+              </div>
+            </dl>
+          </section>
+
+          <OrderActions
+            orderId={order._id.toString()}
+            version={order.version}
+            state={order.state}
+          />
+
+          <p className="text-xs text-muted-foreground">
+            Created {formatDateTime(order.createdAt.toISOString())} · v{order.version}
+          </p>
+        </div>
+
+        <div className="lg:sticky lg:top-5">
+          <PaymentPanel
+            orderId={order._id.toString()}
+            payments={payments.map(paymentDto)}
+            totalCents={totalCents}
+            paidCents={paidCents}
+            disabled={order.state === 'canceled'}
+          />
+        </div>
       </div>
     </div>
   );

@@ -31,11 +31,7 @@ export default async function EditOrderPage({ params }: { params: Promise<{ id: 
 
   return (
     <div>
-      <PageHeader
-        eyebrow="Order entry"
-        title={`Edit ${order.orderNumber}`}
-        description="Changing portion instructions resets that portion's kitchen progress. Totals cannot drop below payments already collected."
-      />
+      <PageHeader title={`Edit ${order.orderNumber}`} />
       <OrderForm
         mode="edit"
         products={products.map(productDto)}
