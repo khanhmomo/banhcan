@@ -65,7 +65,7 @@ function samePaymentOperation(
   );
 }
 
-async function insertPaymentWithLedgerLock({
+export async function insertPaymentWithLedgerLock({
   db,
   session,
   actor,
@@ -84,6 +84,7 @@ async function insertPaymentWithLedgerLock({
     note?: string;
     reason?: string;
     reversesId?: ObjectId;
+    tripId?: ObjectId;
   };
 }) {
   const events = await paymentEvents(db);
@@ -142,6 +143,7 @@ async function insertPaymentWithLedgerLock({
   const payment: Omit<PaymentEventDocument, '_id'> = {
     idempotencyKey: input.idempotencyKey,
     orderId: input.orderId,
+    tripId: input.tripId,
     kind: input.kind,
     cents: input.cents,
     method: input.method,

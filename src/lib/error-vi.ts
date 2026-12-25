@@ -49,6 +49,51 @@ const exact: Record<string, string> = {
   'Database is not configured. Contact the owner.': 'Chưa cấu hình cơ sở dữ liệu. Liên hệ chủ nhà.',
   'Access control is not configured. The owner must set environment variables.':
     'Chưa cấu hình truy cập. Chủ nhà cần thiết lập biến môi trường.',
+  // M3 — trips
+  'A reason is required when returning an order': 'Cần nhập lý do khi trả đơn về.',
+  'Another delivery trip is already active. End it before starting a new one.':
+    'Đang có một chuyến giao khác. Kết thúc chuyến đó trước khi bắt đầu chuyến mới.',
+  'Cannot complete delivery on a deleted order': 'Không thể giao đơn đã xóa.',
+  'Deliver or return every pending stop before ending the trip':
+    'Cần giao hoặc trả hết các điểm còn lại trước khi kết thúc chuyến.',
+  'Manual sequence does not match the selected orders':
+    'Thứ tự tự chọn không khớp với các đơn đã chọn.',
+  'Manual sequence must include every selected order exactly once':
+    'Thứ tự tự chọn phải có đủ từng đơn đã chọn, không trùng lặp.',
+  'Nothing to reoptimize': 'Không còn điểm nào để tối ưu lại.',
+  'Route optimization failed. Keep the manual sequence or retry.':
+    'Không tối ưu lại được lộ trình. Giữ thứ tự hiện tại hoặc thử lại.',
+  'Only pending stops can be skipped': 'Chỉ bỏ qua được điểm đang chờ giao.',
+  'Only skipped stops can be resumed': 'Chỉ giao lại được điểm đã tạm bỏ qua.',
+  'Only unresolved stops can be returned': 'Chỉ trả về được điểm chưa xử lý.',
+  'Order is no longer assigned to this trip': 'Đơn không còn thuộc chuyến này. Tải lại trang.',
+  'Order is not awaiting kitchen review': 'Đơn không nằm trong trạng thái chờ bếp kiểm tra.',
+  'Order state changed concurrently. Refresh and retry.':
+    'Đơn vừa bị thay đổi ở nơi khác. Tải lại rồi thử lại.',
+  'Skipped stops must be resumed or returned before ending the trip':
+    'Các điểm tạm bỏ qua phải được giao lại hoặc trả về trước khi kết thúc chuyến.',
+  'Some orders are missing': 'Một số đơn không còn tồn tại.',
+  'Some orders were not found': 'Không tìm thấy một số đơn.',
+  'Stop not found': 'Không tìm thấy điểm giao.',
+  'The reorder must include every remaining stop exactly once':
+    'Thứ tự mới phải có đủ từng điểm còn lại, không trùng lặp.',
+  'This stop is already delivered. Refresh to see the latest state.':
+    'Điểm này đã được xác nhận giao. Tải lại để xem trạng thái mới nhất.',
+  'Trip changed concurrently. Refresh and retry.':
+    'Chuyến giao vừa bị thay đổi. Tải lại rồi thử lại.',
+  'Trip creation did not complete': 'Chưa tạo được chuyến giao. Vui lòng thử lại.',
+  'Trip is already closed': 'Chuyến giao đã kết thúc.',
+  'Trip is closed': 'Chuyến giao đã kết thúc.',
+  'Trip not found': 'Không tìm thấy chuyến giao.',
+  'Confirming delivery without full payment requires explicit confirmation':
+    'Giao hàng khi chưa thu đủ tiền cần xác nhận rõ ràng.',
+  'The delivery origin is not configured': 'Chưa đặt Điểm xuất phát. Vào Cài đặt để cấu hình.',
+  'Delivery origin is not configured. Set Điểm xuất phát in Settings first.':
+    'Chưa đặt Điểm xuất phát. Vào Cài đặt để cấu hình trước khi lên lộ trình.',
+  'Starting point is not a recognizable address. Configure Điểm xuất phát in Settings.':
+    'Điểm xuất phát chưa phải địa chỉ nhận ra được. Cấu hình lại trong Cài đặt.',
+  'This text is not a recognizable address. Paste a Google Maps link or enter a street address.':
+    'Chưa nhận ra địa chỉ này. Dán link Google Maps hoặc nhập địa chỉ đường.',
   'Something went wrong. Please retry.': 'Có lỗi xảy ra. Vui lòng thử lại.',
   'Enter a valid phone number': 'Vui lòng nhập số điện thoại hợp lệ',
   'Delivery requires a location': 'Đơn giao hàng cần có địa chỉ.',
@@ -64,6 +109,23 @@ const exact: Record<string, string> = {
 };
 
 const patterns: Array<[RegExp, string]> = [
+  [
+    /^Order .+ is no longer available for a trip$/,
+    'Một đơn không còn sẵn sàng cho chuyến giao — có thể vừa bị thay đổi ở thiết bị khác. Tải lại rồi thử lại.',
+  ],
+  [
+    /^Orders not eligible for a trip: .+$/,
+    'Một số đơn không đủ điều kiện giao (chưa đóng gói xong, thiếu địa chỉ hợp lệ, hoặc đã có trong chuyến khác).',
+  ],
+  [
+    /^Route optimization failed/,
+    'Không tính được lộ trình qua Google Maps. Vẫn có thể xếp thứ tự thủ công và giao bình thường.',
+  ],
+  [
+    /^Routing provider unavailable/,
+    'Không kết nối được Google Maps. Vẫn có thể xếp thứ tự thủ công và giao bình thường.',
+  ],
+
   [/^Too small/, 'Giá trị quá nhỏ.'],
   [/^Too big/, 'Giá trị quá lớn.'],
   [/^Invalid (string|number|date|input)/, 'Thông tin chưa hợp lệ.'],

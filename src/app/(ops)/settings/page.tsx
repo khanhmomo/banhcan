@@ -2,19 +2,24 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { PageHeader } from '@/components/operations/page-header';
+import { OriginPanel } from '@/components/operations/origin-panel';
 import { InstallPanel } from '@/components/pwa/install-panel';
 import { vi } from '@/lib/vi';
 import { requireSession } from '@/server/session';
+import { getDeliveryOrigin } from '@/server/services/settings';
+import { getServerEnv } from '@/lib/env';
 
 export const metadata: Metadata = { title: vi.pwa.settingsTitle };
 export const dynamic = 'force-dynamic';
 
 export default async function SettingsPage() {
   await requireSession();
+  const origin = getServerEnv().MONGODB_URI ? await getDeliveryOrigin() : null;
   return (
     <div>
       <PageHeader title={vi.pwa.settingsTitle} />
       <div className="grid max-w-xl gap-4">
+        <OriginPanel current={origin?.formattedAddress ?? origin?.text ?? null} />
         <InstallPanel />
         <Link
           href="/settings/data"

@@ -147,6 +147,10 @@ export type OrderDocument = {
   /** Test-order classification. Never set automatically on existing records;
    * excluded from business reports by default. */
   isTest?: boolean;
+  /** Set when a trip returns this order undelivered. Excluded from trip
+   * eligibility until explicitly released back to the ready queue after
+   * kitchen review. */
+  deliveryReturn?: { reason: string; at: Date; tripId: ObjectId };
 };
 
 export type PaymentEventDocument = {
@@ -181,14 +185,94 @@ export type CounterDocument = {
   sequence: number;
 };
 
+export type TripStopStatus = 'pending' | 'delivered' | 'skipped' | 'returned';
+
+/**
+ * Immutable per-stop snapshot captured when the trip starts. The order
+ * remains the source of truth for payment state (queried live); everything
+ * the driver needs offline-ish is snapshot here.
+ */
+export type TripStop = {
+  stopId: string;
+  orderId: ObjectId;
+  sequence: number;
+  status: TripStopStatus;
+  orderNumber: string;
+  customerName: string;
+  customerPhone: string;
+  addressText: string;
+  formattedAddress?: string;
+  googleMapsUrl?: string;
+  placeId?: string;
+  lat?: number;
+  lng?: number;
+  unit?: string;
+  deliveryInstructions: string;
+  itemsSummary: {
+    trays: number;
+    individuals: number;
+    allergyNotes: string[];
+    customNotes: string[];
+  };
+  totalCents: number;
+  /** Net payments confirmed before departure — distinguishes pre-trip
+   * collections from money collected during the trip. */
+  paidAtStartCents?: number;
+  requestedWindow?: { startLocal: string; endLocal: string };
+  completedAt?: Date;
+  completionIdempotencyKey?: string;
+  exceptionType?: 'customer_unavailable' | 'incorrect_address' | 'skipped' | 'returned';
+  exceptionReason?: string;
+  /** Seconds of travel time estimated to reach this stop, when optimized. */
+  legDistanceMeters?: number | null;
+  legDurationSeconds?: number | null;
+};
+
 export type TripDocument = {
   _id: ObjectId;
+  tripNumber: string;
   device: string;
   businessDate: string;
-  status: 'planning' | 'active' | 'returning' | 'closed';
+  status: 'active' | 'returning' | 'closed';
+  /** Constant 'active' while active/returning — partial unique index
+   * enforces one active trip globally. Cleared when closed. */
   activeKey?: string;
-  stops: unknown[];
+  isTest: boolean;
+  originSnapshot: {
+    text: string;
+    formattedAddress?: string;
+    lat?: number;
+    lng?: number;
+    placeId?: string;
+    googleMapsUrl?: string;
+  };
+  stops: TripStop[];
+  routeMetadata: {
+    provider: string;
+    optimized: boolean;
+    generatedAt: Date;
+    totalDistanceMeters: number | null;
+    totalDurationSeconds: number | null;
+    polyline?: string;
+    manualOverride: boolean;
+  };
+  creationIdempotencyKey?: string;
   version: number;
+  startedAt: Date;
+  returnedAt?: Date;
+  endedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
+};
+
+export type DeliveryOriginSetting = {
+  _id: string;
+  text: string;
+  formattedAddress?: string;
+  googleMapsUrl?: string;
+  placeId?: string;
+  lat?: number;
+  lng?: number;
+  updatedAt: Date;
+  updatedBy: string;
 };

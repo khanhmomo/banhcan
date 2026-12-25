@@ -343,9 +343,37 @@ export async function resolveLocationText(db: Db, rawText: string): Promise<Reso
     };
   }
 
-  // 3. Street-address heuristic. Provider verification is pending M3, so
-  // these are never routing-ready until geocoded or manually confirmed.
+  // 3. Street-address heuristic. When Google credentials are configured,
+  // verify through the Geocoding API so the destination becomes routing-ready
+  // (coordinates, formatted address, place ID). Without credentials the
+  // address stays accepted-but-unverified — never invented, never blocking.
   if (looksLikeStreetAddress(text)) {
+    const key = process.env.GOOGLE_MAPS_SERVER_KEY;
+    if (key) {
+      try {
+        const { geocodeAddress } = await import('@/server/routing/google');
+        const geocoded = await geocodeAddress(key, text);
+        if (geocoded) {
+          return {
+            snapshot: {
+              text,
+              resolution: 'street' as const,
+              verified: true,
+              formattedAddress: geocoded.formattedAddress,
+              placeId: geocoded.placeId,
+              lat: geocoded.lat,
+              lng: geocoded.lng,
+              resolvedAt: new Date(),
+            },
+            suggestions,
+          };
+        }
+      } catch (error) {
+        // Geocoding failure must never block order intake — the address
+        // simply remains unverified.
+        console.error('Geocoding failed, address left unverified:', error);
+      }
+    }
     return {
       snapshot: { text, resolution: 'street', verified: false },
       suggestions,

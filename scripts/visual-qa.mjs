@@ -136,6 +136,7 @@ try {
   await shoot(mobile, '/settings', 'ui-mobile-settings.png', { fullPage: false });
   await shoot(desktop, '/settings', 'ui-desktop-settings.png');
   await shoot(desktop, '/settings/data', 'ui-desktop-data-management.png');
+  await shoot(desktop, '/delivery/history', 'ui-desktop-trip-history.png');
 
   // Obstruction check: scroll to the end of the orders list and verify the last
   // row is fully visible above the fixed bottom navigation.

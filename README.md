@@ -56,7 +56,11 @@ Open http://localhost:3000. `/` redirects to `/orders`.
 
 **Production**: https://banhcan.ktprod.com — canonical metadata, PWA scope, and deployment configuration target this domain; localhost remains the development environment.
 
-## Environment configuration
+## Environment
+
+Google Maps integration (M3 route optimization): see `docs/GOOGLE_MAPS_SETUP.md` for exact key setup. Optional — the app falls back to a labeled manual sequence without it.
+
+ configuration
 
 Copy `.env.example` to `.env.local` and fill in the values below. **Never commit `.env.local` or paste credentials into chat.**
 

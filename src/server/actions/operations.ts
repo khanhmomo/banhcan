@@ -24,6 +24,19 @@ import {
 } from '@/server/services/locations';
 import { recordPayment, recordRefund } from '@/server/services/payments';
 import {
+  completeStop,
+  endTrip,
+  planTrip,
+  releaseReturnedOrder,
+  reorderStops,
+  reoptimizeTrip,
+  resumeStop,
+  returnStop,
+  skipStop,
+  startTrip,
+} from '@/server/services/trips';
+import { setDeliveryOrigin } from '@/server/services/settings';
+import {
   cleanupTestOrders,
   deleteOrders,
   exportBackup,
@@ -320,4 +333,124 @@ export async function exportBackupAction(): Promise<string> {
   await requireSession();
   const backup = await exportBackup();
   return JSON.stringify(backup);
+}
+
+export async function setDeliveryOriginAction(input: unknown): Promise<ActionResult> {
+  try {
+    const actor = await requireSession();
+    await setDeliveryOrigin(actor, input);
+    refresh();
+    return { ok: true };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function planTripAction(input: unknown) {
+  try {
+    const actor = await requireSession();
+    const proposal = await planTrip(actor, input);
+    return { ok: true as const, proposal };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function startTripAction(input: unknown): Promise<ActionResult> {
+  try {
+    const actor = await requireSession();
+    const result = await startTrip(actor, input);
+    refresh();
+    return { ok: true, id: result.tripId };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function completeStopAction(input: unknown): Promise<ActionResult> {
+  try {
+    const actor = await requireSession();
+    await completeStop(actor, input);
+    refresh();
+    return { ok: true };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function skipStopAction(input: unknown): Promise<ActionResult> {
+  try {
+    const actor = await requireSession();
+    await skipStop(actor, input);
+    refresh();
+    return { ok: true };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function resumeStopAction(input: unknown): Promise<ActionResult> {
+  try {
+    const actor = await requireSession();
+    await resumeStop(actor, input);
+    refresh();
+    return { ok: true };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function returnStopAction(input: unknown): Promise<ActionResult> {
+  try {
+    const actor = await requireSession();
+    await returnStop(actor, input);
+    refresh();
+    return { ok: true };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function releaseReturnedOrderAction(orderId: string): Promise<ActionResult> {
+  try {
+    const actor = await requireSession();
+    await releaseReturnedOrder(actor, orderId);
+    refresh();
+    return { ok: true };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function reorderStopsAction(input: unknown): Promise<ActionResult> {
+  try {
+    const actor = await requireSession();
+    await reorderStops(actor, input);
+    refresh();
+    return { ok: true };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function reoptimizeTripAction(input: unknown): Promise<ActionResult> {
+  try {
+    const actor = await requireSession();
+    await reoptimizeTrip(actor, input);
+    refresh();
+    return { ok: true };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function endTripAction(input: unknown): Promise<ActionResult> {
+  try {
+    const actor = await requireSession();
+    await endTrip(actor, input);
+    refresh();
+    return { ok: true };
+  } catch (error) {
+    return toErrorResult(error);
+  }
 }

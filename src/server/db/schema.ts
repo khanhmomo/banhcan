@@ -250,16 +250,53 @@ export const collectionValidators: Record<string, Validator> = {
   trips: {
     $jsonSchema: {
       bsonType: 'object',
-      required: ['device', 'businessDate', 'status', 'stops', 'version', 'createdAt', 'updatedAt'],
+      required: [
+        'tripNumber',
+        'device',
+        'businessDate',
+        'status',
+        'isTest',
+        'originSnapshot',
+        'stops',
+        'routeMetadata',
+        'version',
+        'startedAt',
+        'createdAt',
+        'updatedAt',
+      ],
       properties: {
+        tripNumber: { bsonType: 'string' },
         device: { bsonType: 'string' },
         businessDate: { bsonType: 'string' },
-        status: { enum: ['planning', 'active', 'returning', 'closed'] },
+        status: { enum: ['active', 'returning', 'closed'] },
         activeKey: { bsonType: 'string' },
+        isTest: { bsonType: 'bool' },
+        originSnapshot: { bsonType: 'object' },
         stops: { bsonType: 'array' },
+        routeMetadata: { bsonType: 'object' },
         version: { bsonType: 'int' },
+        startedAt: { bsonType: 'date' },
+        returnedAt: { bsonType: 'date' },
+        endedAt: { bsonType: 'date' },
         createdAt: { bsonType: 'date' },
         updatedAt: { bsonType: 'date' },
+      },
+    },
+  },
+
+  settings: {
+    $jsonSchema: {
+      bsonType: 'object',
+      required: ['_id', 'updatedAt', 'updatedBy'],
+      properties: {
+        text: { bsonType: 'string' },
+        formattedAddress: { bsonType: 'string' },
+        googleMapsUrl: { bsonType: 'string' },
+        placeId: { bsonType: 'string' },
+        lat: { bsonType: 'double' },
+        lng: { bsonType: 'double' },
+        updatedAt: { bsonType: 'date' },
+        updatedBy: { bsonType: 'string' },
       },
     },
   },
@@ -349,8 +386,15 @@ export async function migrateDatabase(db: Db) {
     db
       .collection('trips')
       .createIndex(
-        { device: 1, activeKey: 1 },
+        { activeKey: 1 },
         { unique: true, partialFilterExpression: { activeKey: { $type: 'string' } } },
+      ),
+    db.collection('trips').createIndex({ businessDate: 1, status: 1 }),
+    db
+      .collection('trips')
+      .createIndex(
+        { creationIdempotencyKey: 1 },
+        { unique: true, partialFilterExpression: { creationIdempotencyKey: { $type: 'string' } } },
       ),
     db.collection('locations').createIndex({ normalizedNames: 1 }),
     db.collection('locations').createIndex({ displayName: 1 }),

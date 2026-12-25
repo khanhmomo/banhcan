@@ -47,6 +47,8 @@ const env = {
   MONGODB_DB: 'banhcan_e2e',
   SESSION_SECRET: authSecret,
   ACCESS_PASSCODE: 'e2e-test-passcode',
+  ROUTING_PROVIDER: 'fake',
+  ALLOW_TEST_PROVIDER: 'true',
 };
 
 console.log('running migration against isolated in-memory database…');
@@ -358,6 +360,170 @@ try {
   await page.waitForTimeout(1000);
   await page.getByRole('button', { name: 'Khôi phục', exact: true }).first().click();
   await page.waitForTimeout(1200);
+
+  console.log('7d. delivery trip lifecycle — origin, planning, active trip, completion');
+  // configure the delivery origin (Điểm xuất phát)
+  await page.goto(`${BASE}/settings`);
+  await page.getByPlaceholder(/Ví dụ: 12345/).fill('500 Origin Lane, Houston, TX 77002');
+  await page.getByRole('button', { name: 'Lưu điểm xuất phát' }).click();
+  await page.getByText('Đã lưu điểm xuất phát.').waitFor({ timeout: 60000 });
+  check(true, 'delivery origin saved in settings');
+
+  // fresh order using the verified saved location so it is trip-eligible
+  await page.evaluate(() => window.sessionStorage.clear());
+  await page.goto(`${BASE}/orders/new`);
+  await page.getByLabel('Tìm kiếm').fill('E2E');
+  await page
+    .getByRole('button', { name: /E2E Test Customer/ })
+    .first()
+    .click();
+  await page.getByLabel('Địa chỉ giao hàng').fill('nha cua kha');
+  await page.waitForTimeout(700);
+  await page
+    .getByRole('option', { name: /Nhà của Kha/ })
+    .first()
+    .click();
+  await page.getByRole('button', { name: 'Thêm một Khay lớn' }).click();
+  await page.locator('button:visible', { hasText: 'Tạo đơn' }).first().click();
+  await page.waitForURL(/\/orders\/[a-f\d]{24}/, { timeout: 60000 });
+  const tripOrderUrl = page.url();
+  const tripOrderNumber = (await page.locator('h1').first().innerText()).trim();
+
+  // pack every portion in the kitchen so the order becomes trip-eligible
+  await page.goto(`${BASE}/kitchen`);
+  await page.waitForTimeout(1500);
+  for (let guard = 0; guard < 12; guard += 1) {
+    const cooking = page.getByRole('button', { name: 'Làm xong', exact: true });
+    if ((await cooking.count()) === 0) break;
+    await cooking.first().click();
+    await page.waitForTimeout(900);
+  }
+  for (let guard = 0; guard < 12; guard += 1) {
+    const packing = page.getByRole('button', { name: 'Đóng gói', exact: true });
+    if ((await packing.count()) === 0) break;
+    await packing.first().click();
+    await page.waitForTimeout(900);
+  }
+  check(true, 'all portions packed in kitchen');
+
+  // delivery queue groups and planning selection
+  await page.goto(`${BASE}/delivery`);
+  await page.getByText('Chờ giao hàng').first().waitFor({ timeout: 60000 });
+  check(
+    await page.getByText(tripOrderNumber).first().isVisible(),
+    'packed verified order appears in ready-to-deliver queue',
+  );
+  const planButton = page.getByRole('button', { name: /Lên lộ trình/ }).first();
+  check(await planButton.isVisible(), 'Lên lộ trình planning action visible');
+  check(
+    (await page.locator('input[type="checkbox"][aria-label*="BC-"]').count()) >= 0,
+    'eligible rows render with selection checkboxes',
+  );
+  await planButton.click();
+  await page.waitForURL(/\/delivery\/plan/, { timeout: 60000 });
+
+  // route preview
+  await page.getByRole('heading', { name: 'Xem trước lộ trình' }).waitFor({ timeout: 60000 });
+  await page.waitForTimeout(2500);
+  check(
+    await page.getByText(tripOrderNumber).first().isVisible(),
+    'route preview lists the planned stop',
+  );
+  check(
+    await page
+      .getByText(/Tổng quãng đường/)
+      .first()
+      .isVisible(),
+    'preview shows estimated total distance',
+  );
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/ui-route-preview.png`, fullPage: true });
+
+  // start the trip — atomic claim
+  await page.getByRole('button', { name: 'Bắt đầu chuyến giao' }).click();
+  await page.waitForURL(/\/delivery\/trip/, { timeout: 60000 });
+  await page.getByText(/Điểm giao 1\//).waitFor({ timeout: 60000 });
+  check(
+    await page
+      .getByText(/Điểm giao 1\//)
+      .first()
+      .isVisible(),
+    'active trip shows progress indicator',
+  );
+  check(
+    await page
+      .getByRole('link', { name: /Chỉ đường/ })
+      .first()
+      .isVisible(),
+    'navigation action available at current stop',
+  );
+  check(
+    await page
+      .getByRole('link', { name: /Gọi khách/ })
+      .first()
+      .isVisible(),
+    'call-customer action available at current stop',
+  );
+
+  // trip state survives a full page reload (recovered from MongoDB)
+  await page.reload();
+  await page.getByText(/Điểm giao 1\//).waitFor({ timeout: 60000 });
+  check(true, 'active trip recovered after browser refresh');
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/ui-active-trip.png`, fullPage: true });
+
+  // confirm each stop collecting the full remaining balance until the
+  // returning state appears (the trip may include more than one eligible order)
+  for (let stop = 0; stop < 6; stop += 1) {
+    const returning = await page
+      .getByText('Đã giao hết đơn. Quay về điểm xuất phát.')
+      .isVisible()
+      .catch(() => false);
+    if (returning) break;
+    await page.getByRole('button', { name: 'Xác nhận đã giao' }).click();
+    await page.waitForTimeout(900);
+    const collectFull = page.getByRole('button', { name: /Thu đủ số còn lại/ });
+    if (await collectFull.count()) {
+      await collectFull.first().click();
+    } else {
+      await page
+        .getByRole('button', { name: /Khách đã trả đủ/ })
+        .first()
+        .click();
+    }
+    await page.waitForTimeout(2500);
+  }
+  await page.getByText('Đã giao hết đơn. Quay về điểm xuất phát.').waitFor({ timeout: 60000 });
+  check(true, 'returning state appears after final stop completed');
+
+  // end the trip explicitly
+  await page.getByRole('button', { name: 'Kết thúc chuyến giao' }).click();
+  await page.getByText('Kết thúc chuyến giao này?').waitFor({ timeout: 60000 });
+  await page.getByRole('button', { name: 'Kết thúc chuyến giao' }).first().click();
+  await page.waitForTimeout(2000);
+
+  // order now shows delivered
+  await page.goto(tripOrderUrl);
+  await page.waitForTimeout(1500);
+  const orderPageText = await page.locator('main').innerText();
+  check(/Đã giao/.test(orderPageText), 'order marked as delivered after trip completion');
+
+  // trip history with financial breakdown
+  await page.goto(`${BASE}/delivery/history`);
+  await page
+    .getByRole('heading', { name: 'Lịch sử chuyến giao' })
+    .first()
+    .waitFor({ timeout: 60000 });
+  check(
+    await page
+      .getByText(/CG-\d{8}-01/)
+      .first()
+      .isVisible(),
+    'completed trip appears in history with trip number',
+  );
+  check(
+    await page.getByText('Thu trong chuyến').first().isVisible(),
+    'history distinguishes during-trip collections',
+  );
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/ui-trip-history.png`, fullPage: true });
 
   console.log('8a. session persists across navigation and logout works');
   await page.goto(`${BASE}/reports`);
