@@ -166,7 +166,9 @@ export function KitchenBoard({ units }: { units: KitchenUnit[] }) {
                   <span
                     className={cn(
                       'shrink-0 text-sm font-semibold tabular-nums',
-                      first.requestedWindow?.startLocal ? 'text-foreground' : 'text-muted-foreground',
+                      first.requestedWindow?.startLocal
+                        ? 'text-foreground'
+                        : 'text-muted-foreground',
                     )}
                   >
                     {first.requestedWindow?.startLocal

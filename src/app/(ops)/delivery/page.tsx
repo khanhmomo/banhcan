@@ -62,89 +62,86 @@ export default async function DeliveryPage({
   );
 
   function renderDeliveryRow(row: (typeof rows)[number]) {
+    const ready = isReady(row);
+    const address = row.order.addressSnapshot;
+    const trays = row.order.items.filter((item) => item.productSku === 'TRAY').length;
+    const individuals = row.order.items.filter((item) => item.productSku === 'INDIVIDUAL').length;
+    return (
+      <Link
+        key={row.order._id.toString()}
+        href={`/orders/${row.order._id.toString()}`}
+        className="block rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <article className="rounded-lg border border-border bg-card px-4 py-3 transition-colors hover:border-input">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            <div className="flex min-w-0 items-baseline gap-2">
+              <span className="truncate text-sm font-semibold text-foreground">
+                {row.order.customerSnapshot.displayName}
+              </span>
+              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                {row.order.orderNumber}
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-3 text-xs">
+              {row.order.requestedWindow ? (
+                <span className="flex items-center gap-1 font-medium text-foreground tabular-nums">
+                  <Clock className="size-3.5 text-muted-foreground" aria-hidden />
+                  {row.order.requestedWindow.startLocal}
+                  {row.order.requestedWindow.endLocal
+                    ? `–${row.order.requestedWindow.endLocal}`
+                    : ''}
+                </span>
+              ) : null}
+              <span
+                className={cn(
+                  'flex items-center gap-1 font-medium',
+                  ready ? 'text-success' : 'text-warning',
+                )}
+              >
+                {ready ? <CircleCheck className="size-3.5" aria-hidden /> : null}
+                {ready ? 'Ready' : 'Preparing'}
+              </span>
+            </div>
+          </div>
 
-          const ready = isReady(row);
-          const address = row.order.addressSnapshot;
-          const trays = row.order.items.filter((item) => item.productSku === 'TRAY').length;
-          const individuals = row.order.items.filter(
-            (item) => item.productSku === 'INDIVIDUAL',
-          ).length;
-          return (
-            <Link
-              key={row.order._id.toString()}
-              href={`/orders/${row.order._id.toString()}`}
-              className="block rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <article className="rounded-lg border border-border bg-card px-4 py-3 transition-colors hover:border-input">
-                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                  <div className="flex min-w-0 items-baseline gap-2">
-                    <span className="truncate text-sm font-semibold text-foreground">
-                      {row.order.customerSnapshot.displayName}
-                    </span>
-                    <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                      {row.order.orderNumber}
-                    </span>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-3 text-xs">
-                    {row.order.requestedWindow ? (
-                      <span className="flex items-center gap-1 font-medium text-foreground tabular-nums">
-                        <Clock className="size-3.5 text-muted-foreground" aria-hidden />
-                        {row.order.requestedWindow.startLocal}
-                        {row.order.requestedWindow.endLocal
-                          ? `–${row.order.requestedWindow.endLocal}`
-                          : ''}
-                      </span>
-                    ) : null}
-                    <span
-                      className={cn(
-                        'flex items-center gap-1 font-medium',
-                        ready ? 'text-success' : 'text-warning',
-                      )}
-                    >
-                      {ready ? <CircleCheck className="size-3.5" aria-hidden /> : null}
-                      {ready ? 'Ready' : 'Preparing'}
-                    </span>
-                  </div>
-                </div>
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+            {address ? (
+              <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
+                <MapPin className="size-3.5 shrink-0" aria-hidden />
+                <span className="truncate">
+                  {address.line1}
+                  {address.unit ? ` ${address.unit}` : ''}, {address.city}
+                </span>
+              </span>
+            ) : null}
+            <span className="text-muted-foreground tabular-nums">
+              {formatPhone(row.order.customerSnapshot.phoneE164)}
+            </span>
+            <span className="text-muted-foreground">
+              {[
+                trays ? `${trays} tray${trays > 1 ? 's' : ''}` : '',
+                individuals ? `${individuals} portion${individuals > 1 ? 's' : ''}` : '',
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </span>
+            {row.balanceCents > 0 ? (
+              <span className="font-semibold text-warning tabular-nums">
+                Collect {formatCents(row.balanceCents)}
+              </span>
+            ) : (
+              <span className="font-medium text-success">Paid in full</span>
+            )}
+          </div>
 
-                <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-                  {address ? (
-                    <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
-                      <MapPin className="size-3.5 shrink-0" aria-hidden />
-                      <span className="truncate">
-                        {address.line1}
-                        {address.unit ? ` ${address.unit}` : ''}, {address.city}
-                      </span>
-                    </span>
-                  ) : null}
-                  <span className="text-muted-foreground tabular-nums">
-                    {formatPhone(row.order.customerSnapshot.phoneE164)}
-                  </span>
-                  <span className="text-muted-foreground">
-                    {[
-                      trays ? `${trays} tray${trays > 1 ? 's' : ''}` : '',
-                      individuals ? `${individuals} portion${individuals > 1 ? 's' : ''}` : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </span>
-                  {row.balanceCents > 0 ? (
-                    <span className="font-semibold text-warning tabular-nums">
-                      Collect {formatCents(row.balanceCents)}
-                    </span>
-                  ) : (
-                    <span className="font-medium text-success">Paid in full</span>
-                  )}
-                </div>
-
-                {row.order.deliveryInstructions ? (
-                  <p className="mt-2 rounded-md bg-muted/60 px-2.5 py-1.5 text-xs leading-5 text-foreground">
-                    {row.order.deliveryInstructions}
-                  </p>
-                ) : null}
-              </article>
-            </Link>
-          );
+          {row.order.deliveryInstructions ? (
+            <p className="mt-2 rounded-md bg-muted/60 px-2.5 py-1.5 text-xs leading-5 text-foreground">
+              {row.order.deliveryInstructions}
+            </p>
+          ) : null}
+        </article>
+      </Link>
+    );
   }
 
   return (

@@ -152,9 +152,7 @@ export function AppShell({
             id="main-content"
             className={cn(
               'min-w-0 flex-1 px-4 pt-4 sm:px-5 lg:px-6 lg:pt-5 lg:pb-8',
-              orderEntryMode
-                ? 'pb-6'
-                : 'pb-[calc(5.5rem+env(safe-area-inset-bottom))]',
+              orderEntryMode ? 'pb-6' : 'pb-[calc(5.5rem+env(safe-area-inset-bottom))]',
             )}
           >
             <div className="mx-auto w-full max-w-6xl">{children}</div>

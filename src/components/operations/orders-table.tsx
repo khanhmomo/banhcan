@@ -145,7 +145,8 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
     );
   }
 
-  const filtersActive = query.trim() !== '' || paymentFilter !== 'all' || fulfillmentFilter !== 'all';
+  const filtersActive =
+    query.trim() !== '' || paymentFilter !== 'all' || fulfillmentFilter !== 'all';
 
   function resetFilters() {
     setQuery('');
@@ -333,7 +334,10 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
             >
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline justify-between gap-2">
-                  <span className="truncate text-sm font-medium text-foreground" title={row.customerName}>
+                  <span
+                    className="truncate text-sm font-medium text-foreground"
+                    title={row.customerName}
+                  >
                     {row.customerName}
                   </span>
                   <span className="shrink-0 text-sm font-semibold tabular-nums">

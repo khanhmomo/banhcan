@@ -64,9 +64,7 @@ export default async function ReportsPage({
           </p>
         </div>
         <div className="px-4 py-3.5">
-          <p className="text-xs text-muted-foreground">
-            Collected · payments received on {date}
-          </p>
+          <p className="text-xs text-muted-foreground">Collected · payments received on {date}</p>
           <p className="mt-1 text-2xl font-semibold tracking-tight text-success tabular-nums">
             {formatCents(report.totalReceiptsCents)}
           </p>

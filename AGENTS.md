@@ -1,5 +1,7 @@
 # Repository agent instructions
+
 Read docs/PRODUCT_SPEC.md, docs/ARCHITECTURE.md and docs/ACCEPTANCE.md before changing code.
+
 - Maintain strict TypeScript, money in integer cents, business date America/Chicago; server instants UTC.
 - Keep order fulfillment, item kitchen readiness, payment events and trip states independent.
 - All eligible orders atomically claimed on start; snapshot active trip; new ready orders wait.
@@ -28,6 +30,7 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 <!-- END:nextjs-agent-upgrade -->
 
 ## Project verification commands
+
 - Install reproducibly with `npm ci` before verification.
 - Required local gate: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build` (or `npm run validate`).
 - Keep `npm audit` at zero high/critical findings before release milestones.
