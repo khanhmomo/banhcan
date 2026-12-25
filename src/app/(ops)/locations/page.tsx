@@ -7,10 +7,11 @@ import { PageHeader } from '@/components/operations/page-header';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { getServerEnv } from '@/lib/env';
+import { vi } from '@/lib/vi';
 import { requireSession } from '@/server/session';
 import { listLocations } from '@/server/services/locations';
 
-export const metadata: Metadata = { title: 'Address Book' };
+export const metadata: Metadata = { title: vi.locationsPage.title };
 export const dynamic = 'force-dynamic';
 
 export default async function LocationsPage({
@@ -25,7 +26,7 @@ export default async function LocationsPage({
   if (!getServerEnv().MONGODB_URI) {
     return (
       <div>
-        <PageHeader title="Address Book" />
+        <PageHeader title={vi.locationsPage.title} />
         <ConfigurationNotice />
       </div>
     );
@@ -35,12 +36,12 @@ export default async function LocationsPage({
   return (
     <div>
       <PageHeader
-        title="Address Book"
+        title={vi.locationsPage.title}
         actions={
           <Button asChild size="sm" className="h-9">
             <Link href="/locations/new">
               <Plus aria-hidden />
-              New location
+              {vi.locationsPage.newLocation}
             </Link>
           </Button>
         }
@@ -54,8 +55,8 @@ export default async function LocationsPage({
           <Input
             name="q"
             defaultValue={query}
-            placeholder="Search names and aliases"
-            aria-label="Search locations"
+            placeholder={vi.locationsPage.searchPlaceholder}
+            aria-label={vi.common.search}
             className="h-9 pl-8"
           />
           {showArchived ? <input type="hidden" name="archived" value="1" /> : null}
@@ -65,7 +66,7 @@ export default async function LocationsPage({
           className="flex h-9 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Archive className="size-3.5" aria-hidden />
-          {showArchived ? 'Hide archived' : 'Show archived'}
+          {showArchived ? vi.locationsPage.hideArchived : vi.locationsPage.showArchived}
         </Link>
       </div>
 
@@ -84,28 +85,30 @@ export default async function LocationsPage({
                   ) : null}
                   {location.displayName}
                   {location.archivedAt ? (
-                    <span className="text-xs font-normal text-muted-foreground">(archived)</span>
+                    <span className="text-xs font-normal text-muted-foreground">
+                      ({vi.locationsPage.archived})
+                    </span>
                   ) : null}
                 </p>
                 <p className="truncate text-xs text-muted-foreground">
                   {location.formattedAddress ?? location.originalText}
-                  {location.aliases.length ? ` · also: ${location.aliases.join(', ')}` : ''}
+                  {location.aliases.length
+                    ? ` · ${vi.locationsPage.alsoKnownAs} ${location.aliases.join(', ')}`
+                    : ''}
                 </p>
               </div>
               <span className="shrink-0 text-xs text-muted-foreground">
                 {location.verification === 'verified'
-                  ? 'Verified'
+                  ? vi.locationsPage.verified
                   : location.verification === 'manual'
-                    ? 'Confirmed'
-                    : 'Unverified'}
+                    ? vi.locationsPage.confirmed
+                    : vi.locationsPage.unverified}
               </span>
             </Link>
           ))
         ) : (
           <p className="px-4 py-8 text-center text-sm text-muted-foreground">
-            {query
-              ? 'No locations match this search.'
-              : 'No saved locations yet — save one while resolving an order, or create one here.'}
+            {query ? vi.locationsPage.emptySearch : vi.locationsPage.empty}
           </p>
         )}
       </div>

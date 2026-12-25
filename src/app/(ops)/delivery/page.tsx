@@ -10,11 +10,12 @@ import { getServerEnv } from '@/lib/env';
 import { formatCents } from '@/lib/money';
 import { formatPhone } from '@/lib/labels';
 import { cn } from '@/lib/utils';
+import { vi } from '@/lib/vi';
 import { requireSession } from '@/server/session';
 import { resolveBusinessDateParam } from '@/server/business-date';
 import { listOrdersWithPayments } from '@/server/services/orders';
 
-export const metadata: Metadata = { title: 'Delivery' };
+export const metadata: Metadata = { title: vi.delivery.title };
 export const dynamic = 'force-dynamic';
 
 export default async function DeliveryPage({
@@ -28,7 +29,7 @@ export default async function DeliveryPage({
   if (!getServerEnv().MONGODB_URI) {
     return (
       <div>
-        <PageHeader title="Delivery" />
+        <PageHeader title={vi.delivery.title} />
         <ConfigurationNotice />
       </div>
     );
@@ -108,7 +109,7 @@ export default async function DeliveryPage({
                 )}
               >
                 {ready ? <CircleCheck className="size-3.5" aria-hidden /> : null}
-                {ready ? 'Ready' : 'Preparing'}
+                {ready ? vi.delivery.ready : vi.delivery.preparing}
               </span>
             </div>
           </div>
@@ -129,32 +130,29 @@ export default async function DeliveryPage({
                 <span className="truncate">
                   {location.text}
                   {location.unit ? ` · ${location.unit}` : ''}
-                  {needsAddress ? ' — address required' : ''}
+                  {needsAddress ? ` — ${vi.location.shortWarning.toLowerCase()}` : ''}
                 </span>
               </span>
             ) : (
               <span className="flex items-center gap-1 font-medium text-amber-700">
                 <TriangleAlert className="size-3.5 shrink-0" aria-hidden />
-                Address required
+                {vi.location.shortWarning}
               </span>
             )}
             <span className="text-muted-foreground tabular-nums">
               {formatPhone(row.order.customerSnapshot.phoneE164)}
             </span>
             <span className="text-muted-foreground">
-              {[
-                trays ? `${trays} tray${trays > 1 ? 's' : ''}` : '',
-                individuals ? `${individuals} portion${individuals > 1 ? 's' : ''}` : '',
-              ]
+              {[trays ? `${trays} khay` : '', individuals ? `${individuals} phần` : '']
                 .filter(Boolean)
                 .join(' · ')}
             </span>
             {row.balanceCents > 0 ? (
               <span className="font-semibold text-warning tabular-nums">
-                Collect {formatCents(row.balanceCents)}
+                {vi.delivery.collect} {formatCents(row.balanceCents)}
               </span>
             ) : (
-              <span className="font-medium text-success">Paid in full</span>
+              <span className="font-medium text-success">{vi.delivery.paidInFull}</span>
             )}
           </div>
 
@@ -170,12 +168,12 @@ export default async function DeliveryPage({
 
   return (
     <div>
-      <PageHeader title="Delivery" actions={<DateNav />} />
+      <PageHeader title={vi.delivery.title} actions={<DateNav />} />
       <StatStrip
         stats={[
-          { label: 'Deliveries', value: deliveries.length },
+          { label: vi.delivery.deliveries, value: deliveries.length },
           {
-            label: 'Ready to leave',
+            label: vi.delivery.readyToLeave,
             value: `${readyDeliveries.length}/${deliveries.length}`,
             tone:
               readyDeliveries.length === deliveries.length && deliveries.length
@@ -183,32 +181,34 @@ export default async function DeliveryPage({
                 : 'default',
           },
           {
-            label: 'To collect on ready orders',
+            label: vi.delivery.collectReady,
             value: formatCents(collectNowCents),
             tone: collectNowCents > 0 ? 'warning' : 'default',
           },
           {
-            label: 'Outstanding total',
+            label: vi.delivery.outstandingTotal,
             value: formatCents(dueCents),
             tone: dueCents > 0 ? 'warning' : 'default',
           },
-          { label: 'Pickups', value: pickups.length },
+          { label: vi.delivery.pickups, value: pickups.length },
         ]}
       />
 
       {!deliveries.length ? (
         <p className="rounded-lg border border-border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
-          No deliveries scheduled for this date.
+          {vi.delivery.emptyDay}
         </p>
       ) : (
         <div className="grid gap-5">
           {readyDeliveries.length ? (
             <section>
               <h2 className="mb-2 flex items-baseline gap-2 text-sm font-semibold text-foreground">
-                Ready for delivery
+                {vi.delivery.readySection}
                 <span className="text-xs font-normal text-muted-foreground">
-                  {readyDeliveries.length} order{readyDeliveries.length === 1 ? '' : 's'}
-                  {collectNowCents > 0 ? ` · collect ${formatCents(collectNowCents)}` : ''}
+                  {readyDeliveries.length} {vi.delivery.ordersCount}
+                  {collectNowCents > 0
+                    ? ` · ${vi.delivery.collect} ${formatCents(collectNowCents)}`
+                    : ''}
                 </span>
               </h2>
               <div className="grid gap-2.5">{readyDeliveries.map(renderDeliveryRow)}</div>
@@ -217,10 +217,9 @@ export default async function DeliveryPage({
           {preparingDeliveries.length ? (
             <section>
               <h2 className="mb-2 flex items-baseline gap-2 text-sm font-semibold text-foreground">
-                Preparing
+                {vi.delivery.preparingSection}
                 <span className="text-xs font-normal text-muted-foreground">
-                  {preparingDeliveries.length} order{preparingDeliveries.length === 1 ? '' : 's'} —
-                  not yet fully packed
+                  {preparingDeliveries.length} {vi.delivery.ordersCount} —{vi.delivery.notYetPacked}
                 </span>
               </h2>
               <div className="grid gap-2.5">{preparingDeliveries.map(renderDeliveryRow)}</div>
@@ -231,7 +230,9 @@ export default async function DeliveryPage({
 
       {pickups.length ? (
         <section className="mt-6">
-          <h2 className="mb-2 text-sm font-semibold text-foreground">Pickups</h2>
+          <h2 className="mb-2 text-sm font-semibold text-foreground">
+            {vi.delivery.pickupsSection}
+          </h2>
           <div className="overflow-hidden rounded-lg border border-border bg-card">
             {pickups.map((row) => (
               <Link
@@ -250,10 +251,12 @@ export default async function DeliveryPage({
                 </div>
                 {row.balanceCents > 0 ? (
                   <span className="shrink-0 text-sm font-semibold text-warning tabular-nums">
-                    Collect {formatCents(row.balanceCents)}
+                    {vi.delivery.collect} {formatCents(row.balanceCents)}
                   </span>
                 ) : (
-                  <span className="shrink-0 text-sm font-medium text-success">Paid</span>
+                  <span className="shrink-0 text-sm font-medium text-success">
+                    {vi.paymentStates.paid}
+                  </span>
                 )}
               </Link>
             ))}
@@ -261,10 +264,7 @@ export default async function DeliveryPage({
         </section>
       ) : null}
 
-      <p className="mt-6 text-xs text-muted-foreground">
-        Route planning and trip tracking are not available yet; this queue is the working delivery
-        list.
-      </p>
+      <p className="mt-6 text-xs text-muted-foreground">{vi.trips.upcoming}</p>
     </div>
   );
 }

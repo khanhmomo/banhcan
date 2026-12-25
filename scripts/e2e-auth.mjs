@@ -56,8 +56,13 @@ await new Promise((resolve, reject) => {
 });
 console.log('migration ok');
 
-console.log('starting dev server…');
-const server = spawn('npx', ['next', 'dev', '-p', String(PORT)], { env, stdio: 'pipe' });
+console.log('building production bundle…');
+const build = spawn('npx', ['next', 'build'], { env, stdio: 'pipe' });
+await new Promise((resolve, reject) => {
+  build.on('exit', (code) => (code === 0 ? resolve() : reject(new Error('build failed'))));
+});
+console.log('starting production server…');
+const server = spawn('npx', ['next', 'start', '-p', String(PORT)], { env, stdio: 'pipe' });
 server.stdout.on(
   'data',
   (chunk) => process.env.E2E_DEBUG && process.stdout.write(`[server] ${chunk}`),
@@ -92,119 +97,125 @@ try {
   await page.screenshot({ path: `${SCREENSHOT_DIR}/ui-passcode.png` });
 
   console.log('2. passcode sign-in with wrong-then-correct passcode');
-  await page.getByRole('textbox', { name: 'Passcode' }).fill('wrong-passcode');
-  await page.getByRole('button', { name: 'Unlock' }).click();
-  await page.getByText('Incorrect passcode').waitFor({ timeout: 60000 });
-  check(await page.getByText('Incorrect passcode').isVisible(), 'wrong passcode shows error');
-  await page.getByRole('textbox', { name: 'Passcode' }).fill('e2e-test-passcode');
-  await page.getByRole('textbox', { name: 'Device name (optional)' }).fill('E2E runner');
-  await page.getByRole('button', { name: 'Unlock' }).click();
+  await page.getByRole('textbox', { name: 'Mật mã' }).fill('wrong-passcode');
+  await page.getByRole('button', { name: 'Mở khóa' }).click();
+  await page.getByText('Sai mật mã. Vui lòng thử lại.').waitFor({ timeout: 60000 });
+  check(
+    await page.getByText('Sai mật mã. Vui lòng thử lại.').isVisible(),
+    'wrong passcode shows error',
+  );
+  await page.getByRole('textbox', { name: 'Mật mã' }).fill('e2e-test-passcode');
+  await page.getByRole('textbox', { name: 'Tên thiết bị (không bắt buộc)' }).fill('E2E runner');
+  await page.getByRole('button', { name: 'Mở khóa' }).click();
   await page.waitForURL(/\/orders/, { timeout: 60000 });
   check(/\/orders/.test(page.url()), 'unlocked and landed on /orders');
 
   console.log('3. create customer');
   await page.goto(`${BASE}/customers/new`);
-  await page.getByLabel('Name').fill('E2E Test Customer');
-  await page.getByLabel('Phone').fill('7135550182');
-  await page.getByRole('button', { name: 'Create customer' }).click();
+  await page.getByLabel('Tên khách hàng').fill('E2E Test Customer');
+  await page.getByLabel('Số điện thoại').fill('7135550182');
+  await page.getByRole('button', { name: 'Tạo khách hàng' }).click();
   await page.waitForURL(/\/customers\/[a-f\d]{24}/, { timeout: 60000 });
   check(/\/customers\/[a-f\d]{24}/.test(page.url()), 'customer created with detail page');
   check(await page.getByText('E2E Test Customer').first().isVisible(), 'customer name visible');
 
   console.log('4. create order end-to-end');
   await page.goto(`${BASE}/orders/new`);
-  await page.getByLabel('Search customers').fill('E2E');
+  await page.getByLabel('Tìm kiếm').fill('E2E');
   await page
     .getByRole('button', { name: /E2E Test Customer/ })
     .first()
     .click();
-  await page.getByLabel('Delivery address').fill('1000 E2E Street, Houston, TX 77002');
-  await page.getByRole('button', { name: 'Add one Party Tray' }).click();
-  await page.getByRole('button', { name: 'Add one Individual Portion' }).click();
-  await page.getByRole('button', { name: 'Portion 1 details' }).click();
-  await page.getByLabel('Instructions for portion 1').fill('NO SHRIMP — severe allergy');
-  await page.getByRole('checkbox', { name: 'Allergy' }).first().check();
-  await page.getByRole('button', { name: 'Portion 2 details' }).click();
-  await page.getByLabel('Instructions for portion 2').fill('Extra green onion');
-  await page.locator('button:visible', { hasText: 'Create order' }).first().click();
+  await page.getByLabel('Địa chỉ giao hàng').fill('1000 E2E Street, Houston, TX 77002');
+  await page.getByRole('button', { name: 'Thêm một Khay lớn' }).click();
+  await page.getByRole('button', { name: 'Thêm một Phần nhỏ' }).click();
+  await page.getByRole('button', { name: 'Phần 1', exact: true }).click();
+  await page.getByLabel('Ghi chú — phần 1').fill('NO SHRIMP — severe allergy');
+  await page.getByRole('checkbox', { name: 'Dị ứng' }).first().check();
+  await page.getByRole('button', { name: 'Phần 2', exact: true }).click();
+  await page.getByLabel('Ghi chú — phần 2').fill('Extra green onion');
+  await page.locator('button:visible', { hasText: 'Tạo đơn' }).first().click();
   await page.waitForURL(/\/orders\/[a-f\d]{24}/, { timeout: 60000 });
   check(/\/orders\/[a-f\d]{24}$/.test(new URL(page.url()).pathname), 'order detail page opened');
   check(
     await page
-      .getByText(/Allergy: NO SHRIMP/)
+      .getByText(/Dị ứng: NO SHRIMP/)
       .first()
       .isVisible(),
     'allergy instruction visible',
   );
 
   console.log('5. record full payment');
-  await page.getByRole('button', { name: 'Full balance' }).click();
-  await page.getByRole('button', { name: 'Record payment' }).click();
-  await page.getByText('Paid in full').waitFor({ timeout: 60000 });
-  check(await page.getByText('Paid in full').isVisible(), 'paid in full after recording payment');
+  await page.getByRole('button', { name: 'Toàn bộ số còn lại' }).click();
+  await page.getByRole('button', { name: 'Thu tiền' }).click();
+  await page.getByText('Đã thanh toán đủ').waitFor({ timeout: 60000 });
+  check(
+    await page.getByText('Đã thanh toán đủ').isVisible(),
+    'paid in full after recording payment',
+  );
   mkdirSync(SCREENSHOT_DIR, { recursive: true });
   await page.screenshot({ path: `${SCREENSHOT_DIR}/ui-desktop-order-detail.png`, fullPage: true });
 
   console.log('6. kitchen state transitions');
   await page.goto(`${BASE}/kitchen`);
   await page.getByText('NO SHRIMP — severe allergy').first().waitFor({ timeout: 60000 });
-  const prepareButtons = page.getByRole('button', { name: 'Prepare', exact: true });
+  const prepareButtons = page.getByRole('button', { name: 'Làm xong', exact: true });
   await prepareButtons.first().click();
   await page.waitForTimeout(1500);
-  await page.getByRole('button', { name: 'Pack', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Đóng gói', exact: true }).first().click();
   await page.waitForTimeout(1500);
   check(
-    (await page.getByRole('button', { name: 'Prepare', exact: true }).count()) >= 1,
+    (await page.getByRole('button', { name: 'Làm xong', exact: true }).count()) >= 1,
     'other portion still pending after first packed (independent states)',
   );
 
   console.log('6b. unresolved location order → warning → resolution');
   await page.goto(`${BASE}/orders/new`);
-  await page.getByLabel('Search customers').fill('E2E');
+  await page.getByLabel('Tìm kiếm').fill('E2E');
   await page
     .getByRole('button', { name: /E2E Test Customer/ })
     .first()
     .click();
-  await page.getByLabel('Delivery address').fill('Nhà của Kha');
+  await page.getByLabel('Địa chỉ giao hàng').fill('Nhà của Kha');
   await page.waitForTimeout(400);
   check(
-    await page.getByText(/Not a recognized address/).isVisible(),
+    await page.getByText(/Chưa nhận ra địa chỉ/).isVisible(),
     'unresolved interpretation hint shown during entry',
   );
-  await page.getByRole('button', { name: 'Add one Individual Portion' }).click();
-  await page.locator('button:visible', { hasText: 'Create order' }).first().click();
+  await page.getByRole('button', { name: 'Thêm một Phần nhỏ' }).click();
+  await page.locator('button:visible', { hasText: 'Tạo đơn' }).first().click();
   await page.waitForURL(/\/orders\/[a-f\d]{24}/, { timeout: 60000 });
   check(
     await page
-      .getByText(/Address required/)
+      .getByText(/Cần bổ sung địa chỉ/)
       .first()
       .isVisible(),
     'unresolved order flagged with Address required',
   );
 
-  await page.getByRole('button', { name: 'Resolve location' }).click();
+  await page.getByRole('button', { name: 'Bổ sung vị trí' }).click();
   await page
-    .getByLabel('Resolve location text')
+    .getByLabel('Bổ sung vị trí')
     .fill(
       'https://www.google.com/maps/place/Nha+cua+Kha/@29.76,-95.36,17z/data=!3m1!4b1!4m2!3m1!1sChIJd8BlQ2bQI4cRLm2VnKjVk3M',
     );
-  await page.getByLabel('Save to Address Book as').fill('Nhà của Kha');
-  await page.getByRole('button', { name: 'Save resolution' }).click();
-  await page.getByText('Confirmed for delivery').waitFor({ timeout: 60000 });
+  await page.getByLabel('Lưu vào sổ địa chỉ').fill('Nhà của Kha');
+  await page.getByRole('button', { name: 'Lưu vị trí' }).click();
+  await page.getByText('Đã xác nhận địa chỉ giao').waitFor({ timeout: 60000 });
   check(true, 'location resolved with maps link and confirmed for delivery');
   check(
-    await page.getByRole('link', { name: /Open in Google Maps/ }).isVisible(),
+    await page.getByRole('link', { name: /Mở trong Google Maps/ }).isVisible(),
     'google maps link available on order',
   );
 
   console.log('6c. saved location auto-links on next order');
   await page.goto(`${BASE}/orders/new`);
-  await page.getByLabel('Search customers').fill('E2E');
+  await page.getByLabel('Tìm kiếm').fill('E2E');
   await page
     .getByRole('button', { name: /E2E Test Customer/ })
     .first()
     .click();
-  await page.getByLabel('Delivery address').fill('nha cua kha');
+  await page.getByLabel('Địa chỉ giao hàng').fill('nha cua kha');
   await page.waitForTimeout(700);
   const suggestion = page.getByRole('option', { name: /Nhà của Kha/ });
   check(
@@ -213,7 +224,7 @@ try {
   );
   await suggestion.first().click();
   check(
-    await page.getByText('Linked to a saved location').isVisible(),
+    await page.getByText('Đã chọn địa chỉ trong sổ').isVisible(),
     'selecting suggestion links the saved location',
   );
 
@@ -224,7 +235,7 @@ try {
 
   console.log('7. reports show real receipts');
   await page.goto(`${BASE}/reports`);
-  await page.getByText('Receipts by method').waitFor({ timeout: 60000 });
+  await page.getByText('Khoản thu theo hình thức').waitFor({ timeout: 60000 });
   const receiptsText = await page.locator('main').innerText();
   check(/\$75\.00/.test(receiptsText), 'receipt total $75.00 visible in reports');
 
@@ -232,14 +243,14 @@ try {
   await page.goto(`${BASE}/reports`);
   await page.waitForTimeout(1500);
   check(!page.url().includes('/sign-in'), 'session persists across navigation');
-  await page.getByRole('button', { name: 'Lock device' }).first().click();
+  await page.getByRole('button', { name: 'Khóa thiết bị' }).first().click();
   await page.waitForURL(/sign-in/, { timeout: 60000 });
   check(page.url().includes('/sign-in'), 'logout returns to passcode screen');
   await page.goto(`${BASE}/orders`);
   await page.waitForURL(/sign-in/, { timeout: 60000 });
   check(page.url().includes('/sign-in'), 'session is gone after logout');
-  await page.getByRole('textbox', { name: 'Passcode' }).fill('e2e-test-passcode');
-  await page.getByRole('button', { name: 'Unlock' }).click();
+  await page.getByRole('textbox', { name: 'Mật mã' }).fill('e2e-test-passcode');
+  await page.getByRole('button', { name: 'Mở khóa' }).click();
   await page.waitForURL(/\/orders/, { timeout: 60000 });
 
   console.log('8. screenshots');

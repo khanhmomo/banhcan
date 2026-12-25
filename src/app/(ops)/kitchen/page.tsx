@@ -6,11 +6,12 @@ import { KitchenBoard, type KitchenUnit } from '@/components/operations/kitchen-
 import { PageHeader } from '@/components/operations/page-header';
 import { StatStrip } from '@/components/operations/stat-strip';
 import { getServerEnv } from '@/lib/env';
+import { vi } from '@/lib/vi';
 import { requireSession } from '@/server/session';
 import { resolveBusinessDateParam } from '@/server/business-date';
 import { listOrdersWithPayments } from '@/server/services/orders';
 
-export const metadata: Metadata = { title: 'Kitchen' };
+export const metadata: Metadata = { title: vi.kitchen.title };
 export const dynamic = 'force-dynamic';
 
 export default async function KitchenPage({
@@ -24,7 +25,7 @@ export default async function KitchenPage({
   if (!getServerEnv().MONGODB_URI) {
     return (
       <div>
-        <PageHeader title="Kitchen" />
+        <PageHeader title={vi.kitchen.title} />
         <ConfigurationNotice />
       </div>
     );
@@ -63,17 +64,17 @@ export default async function KitchenPage({
 
   return (
     <div>
-      <PageHeader title="Kitchen" actions={<DateNav />} />
+      <PageHeader title={vi.kitchen.title} actions={<DateNav />} />
       <StatStrip
         stats={[
-          { label: 'Portions', value: units.length },
+          { label: vi.kitchen.portions, value: units.length },
           {
-            label: 'To finish',
+            label: vi.kitchen.toFinish,
             value: unpacked,
             tone: unpacked ? 'warning' : 'success',
           },
           {
-            label: 'Allergy portions not yet packed',
+            label: vi.kitchen.allergyNotPacked,
             value: allergyInProgress,
             tone: allergyInProgress ? 'destructive' : 'default',
           },

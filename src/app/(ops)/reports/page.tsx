@@ -6,15 +6,16 @@ import { DateNav } from '@/components/operations/date-nav';
 import { PageHeader } from '@/components/operations/page-header';
 import { getServerEnv } from '@/lib/env';
 import { formatCents } from '@/lib/money';
-import { formatDateTime, formatPhone, METHOD_LABELS } from '@/lib/labels';
+import { formatBusinessDate, formatDateTime, formatPhone, METHOD_LABELS } from '@/lib/labels';
+import { vi } from '@/lib/vi';
 import { requireSession } from '@/server/session';
 import { resolveBusinessDateParam } from '@/server/business-date';
 import { dailyReport, listOutstandingOrders, receiptsTrend } from '@/server/services/reports';
 
-export const metadata: Metadata = { title: 'Reports' };
+export const metadata: Metadata = { title: vi.reports.title };
 export const dynamic = 'force-dynamic';
 
-const dayFormatter = new Intl.DateTimeFormat('en-US', {
+const dayFormatter = new Intl.DateTimeFormat('vi-VN', {
   timeZone: 'America/Chicago',
   weekday: 'short',
 });
@@ -34,7 +35,7 @@ export default async function ReportsPage({
   if (!getServerEnv().MONGODB_URI) {
     return (
       <div>
-        <PageHeader title="Reports" />
+        <PageHeader title={vi.reports.title} />
         <ConfigurationNotice />
       </div>
     );
@@ -49,35 +50,41 @@ export default async function ReportsPage({
 
   return (
     <div>
-      <PageHeader title="Reports" actions={<DateNav />} />
+      <PageHeader title={vi.reports.title} actions={<DateNav />} />
       {/* Primary financial figures — explicit definitions and scopes */}
       <div className="mb-4 grid grid-cols-1 divide-y divide-border overflow-hidden rounded-lg border border-border bg-card sm:grid-cols-3 sm:divide-x sm:divide-y-0">
         <div className="px-4 py-3.5">
-          <p className="text-xs text-muted-foreground">Booked sales · orders for {date}</p>
+          <p className="text-xs text-muted-foreground">
+            {vi.reports.bookedSales} · {vi.reports.bookedScope} {formatBusinessDate(date)}
+          </p>
           <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">
             {formatCents(report.bookedCents)}
           </p>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            {report.orderCount} order{report.orderCount === 1 ? '' : 's'}
-            {report.canceledCount ? ` · ${report.canceledCount} canceled` : ''} ·{' '}
-            {report.portions.trays} trays, {report.portions.individual} portions
+            {report.orderCount} {vi.reports.ordersCount}
+            {report.canceledCount
+              ? ` · ${report.canceledCount} ${vi.reports.canceledCount}`
+              : ''} · {report.portions.trays} {vi.reports.traysCount}, {report.portions.individual}{' '}
+            {vi.reports.portionsCount}
           </p>
         </div>
         <div className="px-4 py-3.5">
-          <p className="text-xs text-muted-foreground">Collected · payments received on {date}</p>
+          <p className="text-xs text-muted-foreground">
+            {vi.reports.collected} · {vi.reports.collectedScope} {formatBusinessDate(date)}
+          </p>
           <p className="mt-1 text-2xl font-semibold tracking-tight text-success tabular-nums">
             {formatCents(report.totalReceiptsCents)}
           </p>
           <p className="mt-0.5 text-xs text-muted-foreground">
             {report.totalRefundsCents
-              ? `after ${formatCents(report.totalRefundsCents)} refunded`
-              : 'no refunds'}{' '}
-            · includes deposits for other dates
+              ? `${vi.reports.refunds} ${formatCents(report.totalRefundsCents)}`
+              : vi.reports.noRefunds}{' '}
+            · {vi.reports.includesDeposits}
           </p>
         </div>
         <div className="px-4 py-3.5">
           <p className="text-xs text-muted-foreground">
-            Outstanding · unpaid balance of {date} orders
+            {vi.reports.outstanding} · {vi.reports.outstandingScope} {formatBusinessDate(date)}
           </p>
           <p
             className={
@@ -88,16 +95,14 @@ export default async function ReportsPage({
           >
             {formatCents(report.outstandingCents)}
           </p>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            all-date outstanding balances listed below
-          </p>
+          <p className="mt-0.5 text-xs text-muted-foreground">{vi.reports.outstandingListNote}</p>
         </div>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
         <section className="rounded-lg border border-border bg-card">
           <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
-            Net receipts — 7 days
+            {vi.reports.chartTitle}
           </h2>
           <div className="flex h-44 items-end gap-2 px-4 pt-4 pb-2">
             {trend.map((day) => (
@@ -124,15 +129,15 @@ export default async function ReportsPage({
 
         <section className="rounded-lg border border-border bg-card">
           <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
-            Receipts by method — {date}
+            {vi.reports.methodTitle} — {formatBusinessDate(date)}
           </h2>
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border text-xs text-muted-foreground">
-                <th className="px-4 py-2 text-left font-medium">Method</th>
-                <th className="px-4 py-2 text-right font-medium">Received</th>
-                <th className="px-4 py-2 text-right font-medium">Refunded</th>
-                <th className="px-4 py-2 text-right font-medium">Net</th>
+                <th className="px-4 py-2 text-left font-medium">{vi.reports.method}</th>
+                <th className="px-4 py-2 text-right font-medium">{vi.reports.received}</th>
+                <th className="px-4 py-2 text-right font-medium">{vi.reports.refunded}</th>
+                <th className="px-4 py-2 text-right font-medium">{vi.reports.net}</th>
               </tr>
             </thead>
             <tbody>
@@ -157,10 +162,7 @@ export default async function ReportsPage({
 
         <section className="rounded-lg border border-border bg-card">
           <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
-            Outstanding balances{' '}
-            <span className="text-xs font-normal text-muted-foreground">
-              — all dates, newest first
-            </span>
+            {vi.reports.outstandingTitle}{' '}
           </h2>
           {outstanding.length ? (
             <ul className="max-h-80 divide-y divide-border/60 overflow-y-auto">
@@ -175,7 +177,7 @@ export default async function ReportsPage({
                         {order.customerSnapshot.displayName}
                       </span>
                       <span className="text-xs text-muted-foreground tabular-nums">
-                        {order.orderNumber} · {order.businessDate} ·{' '}
+                        {order.orderNumber} · {formatBusinessDate(order.businessDate)} ·{' '}
                         {formatPhone(order.customerSnapshot.phoneE164)}
                       </span>
                     </div>
@@ -187,13 +189,13 @@ export default async function ReportsPage({
               ))}
             </ul>
           ) : (
-            <p className="px-4 py-6 text-sm text-muted-foreground">No outstanding balances.</p>
+            <p className="px-4 py-6 text-sm text-muted-foreground">{vi.reports.outstandingEmpty}</p>
           )}
         </section>
 
         <section className="rounded-lg border border-border bg-card">
           <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
-            Payment events — {date}
+            {vi.reports.eventsTitle} — {formatBusinessDate(date)}
           </h2>
           {report.events.length ? (
             <ul className="max-h-80 divide-y divide-border/60 overflow-y-auto">
@@ -204,7 +206,7 @@ export default async function ReportsPage({
                 >
                   <div className="min-w-0">
                     <span className="font-medium">
-                      {event.kind === 'refund' ? 'Refund' : 'Receipt'} ·{' '}
+                      {event.kind === 'refund' ? vi.reports.refund : vi.reports.receipt} ·{' '}
                       {METHOD_LABELS[event.method]}
                     </span>
                     <span className="ml-2 text-xs text-muted-foreground tabular-nums">
@@ -230,9 +232,7 @@ export default async function ReportsPage({
               ))}
             </ul>
           ) : (
-            <p className="px-4 py-6 text-sm text-muted-foreground">
-              No payment events on this date.
-            </p>
+            <p className="px-4 py-6 text-sm text-muted-foreground">{vi.reports.eventsEmpty}</p>
           )}
         </section>
       </div>

@@ -3,6 +3,7 @@
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 
+import { vi } from '@/lib/vi';
 import { resolveOrderLocationAction } from '@/server/actions/operations';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -56,7 +57,7 @@ export function ResolveLocationPanel({
         className="h-8"
         onClick={() => setOpen(true)}
       >
-        Resolve location
+        {vi.location.resolveTitle}
       </Button>
     );
   }
@@ -66,8 +67,8 @@ export function ResolveLocationPanel({
       <Input
         value={text}
         onChange={(event) => setText(event.target.value)}
-        placeholder="Google Maps link or full street address"
-        aria-label="Resolve location text"
+        placeholder={vi.orderDetail.resolvePlaceholder}
+        aria-label={vi.location.resolveTitle}
         className="h-9 text-sm"
       />
       <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
@@ -77,19 +78,19 @@ export function ResolveLocationPanel({
           onChange={(event) => setConfirmManual(event.target.checked)}
           className="size-3.5 accent-primary"
         />
-        I confirm this address is correct and usable for delivery
+        {vi.orderDetail.resolveConfirmLabel}
       </label>
       <Input
         value={saveAs}
         onChange={(event) => setSaveAs(event.target.value)}
-        placeholder="Save to Address Book as… (optional)"
-        aria-label="Save to Address Book as"
+        placeholder={vi.orderDetail.saveAsPlaceholder}
+        aria-label={vi.location.saveToBook}
         className="h-9 text-sm"
       />
       {error ? <p className="text-xs text-destructive">{error}</p> : null}
       <div className="flex gap-2">
         <Button type="button" size="sm" className="h-8" disabled={pending} onClick={submit}>
-          {pending ? 'Saving…' : 'Save resolution'}
+          {pending ? vi.common.saving : vi.orderDetail.saveResolution}
         </Button>
         <Button
           type="button"
@@ -99,7 +100,7 @@ export function ResolveLocationPanel({
           disabled={pending}
           onClick={() => setOpen(false)}
         >
-          Cancel
+          {vi.common.cancel}
         </Button>
       </div>
     </div>

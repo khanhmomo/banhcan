@@ -10,8 +10,15 @@ import { ResolveLocationPanel } from '@/components/operations/forms/resolve-loca
 import { Button } from '@/components/ui/button';
 import { getServerEnv } from '@/lib/env';
 import { formatCents } from '@/lib/money';
-import { formatPhone, formatDateTime, PROTEIN_LABELS, STATE_LABELS } from '@/lib/labels';
+import {
+  formatBusinessDate,
+  formatDateTime,
+  formatPhone,
+  PROTEIN_LABELS,
+  STATE_LABELS,
+} from '@/lib/labels';
 import { cn } from '@/lib/utils';
+import { vi } from '@/lib/vi';
 import { requireSession } from '@/server/session';
 import { paymentDto } from '@/server/dto';
 import { ServiceError } from '@/server/services/errors';
@@ -19,14 +26,10 @@ import { getOrder } from '@/server/services/orders';
 import { listPaymentsForOrder, netPaymentCents, orderTotalCents } from '@/server/services/payments';
 import { isRoutable } from '@/server/services/locations';
 
-export const metadata: Metadata = { title: 'Order detail' };
+export const metadata: Metadata = { title: vi.orderDetail.title };
 export const dynamic = 'force-dynamic';
 
-const kitchenStateLabel: Record<string, string> = {
-  pending: 'Pending',
-  prepared: 'Prepared',
-  packed: 'Packed',
-};
+const kitchenStateLabel: Record<string, string> = { ...vi.kitchenStates };
 
 const kitchenStateTone: Record<string, string> = {
   pending: 'text-muted-foreground',
@@ -57,7 +60,8 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h1 className="text-lg font-semibold tracking-tight tabular-nums">{order.orderNumber}</h1>
           <span className="text-sm text-muted-foreground">
-            {order.businessDate} · <span className="capitalize">{order.fulfillment}</span>
+            {formatBusinessDate(order.businessDate)} ·{' '}
+            <span>{vi.fulfillment[order.fulfillment]}</span>
             {order.requestedWindow
               ? ` · ${order.requestedWindow.startLocal}${order.requestedWindow.endLocal ? `–${order.requestedWindow.endLocal}` : ''}`
               : ''}
@@ -75,7 +79,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           <Button asChild variant="outline" size="sm" className="h-8">
             <Link href={`/orders/${order._id.toString()}/edit`}>
               <Pencil className="size-3.5" aria-hidden />
-              Edit
+              {vi.common.edit}
             </Link>
           </Button>
         ) : null}
@@ -84,7 +88,8 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
       {order.state === 'canceled' ? (
         <p className="mb-4 flex items-start gap-1.5 rounded-md border border-destructive/25 bg-destructive/5 px-3 py-2 text-sm text-destructive">
           <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-          Canceled{order.cancellationReason ? ` — ${order.cancellationReason}` : ''}
+          {vi.paymentStates.canceled}
+          {order.cancellationReason ? ` — ${order.cancellationReason}` : ''}
         </p>
       ) : null}
 
@@ -92,7 +97,9 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
         <div className="grid min-w-0 gap-4">
           {/* Customer */}
           <section className="rounded-lg border border-border bg-card">
-            <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">Customer</h2>
+            <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
+              {vi.orderDetail.customer}
+            </h2>
             <div className="grid gap-1.5 px-4 py-3 text-sm">
               <p className="font-medium">{order.customerSnapshot.displayName}</p>
               <p className="text-muted-foreground tabular-nums">
@@ -108,12 +115,14 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               ) : null}
               {order.deliveryInstructions ? (
                 <p className="mt-1 rounded-md bg-muted/60 px-2.5 py-1.5 text-xs leading-5">
-                  <span className="font-medium">Delivery:</span> {order.deliveryInstructions}
+                  <span className="font-medium">{vi.orderDetail.deliveryPrefix}</span>{' '}
+                  {order.deliveryInstructions}
                 </p>
               ) : null}
               {order.customerNotes ? (
                 <p className="mt-1 rounded-md bg-muted/60 px-2.5 py-1.5 text-xs leading-5">
-                  <span className="font-medium">Notes:</span> {order.customerNotes}
+                  <span className="font-medium">{vi.orderDetail.notesPrefix}</span>{' '}
+                  {order.customerNotes}
                 </p>
               ) : null}
             </div>
@@ -123,7 +132,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           {order.fulfillment === 'delivery' ? (
             <section className="rounded-lg border border-border bg-card">
               <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
-                Delivery location
+                {vi.orderDetail.deliveryLocation}
               </h2>
               <div className="grid gap-2 px-4 py-3">
                 {order.locationSnapshot ? (
@@ -148,22 +157,26 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                     ) : null}
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
                       {isRoutable(order.locationSnapshot) ? (
-                        <span className="font-medium text-success">Confirmed for delivery</span>
+                        <span className="font-medium text-success">
+                          {vi.orderDetail.confirmedForDelivery}
+                        </span>
                       ) : order.locationSnapshot.resolution === 'unresolved' ? (
                         <span className="flex items-center gap-1 font-medium text-amber-700">
                           <TriangleAlert className="size-3.5" aria-hidden />
-                          Address required — cannot be added to a delivery trip
+                          {vi.orderDetail.addressRequired}
                         </span>
                       ) : (
                         <span className="flex items-center gap-1 font-medium text-amber-700">
                           <TriangleAlert className="size-3.5" aria-hidden />
                           {order.locationSnapshot.resolution === 'street'
-                            ? 'Street address — needs confirmation'
-                            : 'Needs confirmation before routing'}
+                            ? vi.orderDetail.streetNeedsConfirm
+                            : vi.orderDetail.linkNeedsConfirm}
                         </span>
                       )}
                       {order.locationSnapshot.resolution === 'saved' ? (
-                        <span className="text-muted-foreground">Saved location</span>
+                        <span className="text-muted-foreground">
+                          {vi.orderDetail.savedLocation}
+                        </span>
                       ) : null}
                       {order.locationSnapshot.googleMapsUrl ? (
                         <a
@@ -173,7 +186,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                           className="flex items-center gap-1 text-primary underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <ExternalLink className="size-3" aria-hidden />
-                          Open in Google Maps
+                          {vi.orderDetail.openInMaps}
                         </a>
                       ) : null}
                     </div>
@@ -192,7 +205,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                   <div className="grid gap-2">
                     <p className="flex items-center gap-1.5 text-sm text-amber-700">
                       <TriangleAlert className="size-4" aria-hidden />
-                      No delivery location recorded
+                      {vi.orderDetail.noLocation}
                     </p>
                     {order.state !== 'canceled' ? (
                       <ResolveLocationPanel
@@ -209,7 +222,9 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
 
           {/* Portions */}
           <section className="rounded-lg border border-border bg-card">
-            <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">Portions</h2>
+            <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
+              {vi.orderDetail.portions}
+            </h2>
             <ul className="divide-y divide-border/60">
               {order.items.map((item, index) => (
                 <li key={item.itemId} className="px-4 py-2.5">
@@ -248,13 +263,13 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                       {item.allergyFlag ? (
                         <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
                       ) : null}
-                      {item.allergyFlag ? 'Allergy: ' : ''}
+                      {item.allergyFlag ? vi.orderDetail.allergyLabel : ''}
                       {item.note}
                     </p>
                   ) : item.allergyFlag ? (
                     <p className="mt-1 flex items-start gap-1 text-sm font-semibold text-destructive">
                       <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-                      Allergy flagged — confirm instructions with the customer
+                      {vi.orderDetail.allergyConfirm}
                     </p>
                   ) : null}
                 </li>
@@ -262,23 +277,23 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
             </ul>
             <dl className="grid gap-1 border-t border-border px-4 py-3 text-sm">
               <div className="flex justify-between text-muted-foreground">
-                <dt>Subtotal</dt>
+                <dt>{vi.common.subtotal}</dt>
                 <dd className="tabular-nums">{formatCents(subtotalCents)}</dd>
               </div>
               {order.feeCents ? (
                 <div className="flex justify-between text-muted-foreground">
-                  <dt>Delivery fee</dt>
+                  <dt>{vi.orderForm.deliveryFee}</dt>
                   <dd className="tabular-nums">{formatCents(order.feeCents)}</dd>
                 </div>
               ) : null}
               {order.discountCents ? (
                 <div className="flex justify-between text-muted-foreground">
-                  <dt>Discount</dt>
+                  <dt>{vi.orderForm.discount}</dt>
                   <dd className="tabular-nums">−{formatCents(order.discountCents)}</dd>
                 </div>
               ) : null}
               <div className="mt-1 flex justify-between border-t border-border/60 pt-1.5 font-semibold">
-                <dt>Total</dt>
+                <dt>{vi.common.total}</dt>
                 <dd className="tabular-nums">{formatCents(totalCents)}</dd>
               </div>
             </dl>
@@ -291,7 +306,8 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           />
 
           <p className="text-xs text-muted-foreground">
-            Created {formatDateTime(order.createdAt.toISOString())} · v{order.version}
+            {vi.orderDetail.createdAt} {formatDateTime(order.createdAt.toISOString())} · v
+            {order.version}
           </p>
         </div>
 

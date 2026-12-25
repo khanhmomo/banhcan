@@ -4,6 +4,7 @@ import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 
 import { getServerEnv } from '@/lib/env';
+import { translateError } from '@/lib/error-vi';
 import { clearSession, establishSession, passcodeMatches } from '@/server/session';
 import {
   assertNotRateLimited,
@@ -28,19 +29,26 @@ export async function unlockWithPasscode(
   if (!env.ACCESS_PASSCODE || !env.SESSION_SECRET) {
     return {
       ok: false,
-      error: 'Access control is not configured. The owner must set environment variables.',
+      error: 'Chưa cấu hình truy cập. Chủ nhà cần thiết lập biến môi trường.',
     };
   }
   const key = await clientKey();
   try {
     await assertNotRateLimited(key);
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : 'Too many attempts' };
+    return {
+      ok: false,
+      error: translateError(
+        error instanceof Error
+          ? error.message
+          : 'Too many incorrect attempts. Try again in 15 minutes.',
+      ),
+    };
   }
 
   if (!passcodeMatches(passcode, env.ACCESS_PASSCODE)) {
     await recordFailedAttempt(key);
-    return { ok: false, error: 'Incorrect passcode' };
+    return { ok: false, error: 'Sai mật mã. Vui lòng thử lại.' };
   }
   await resetAttempts(key);
   await establishSession(deviceLabel);

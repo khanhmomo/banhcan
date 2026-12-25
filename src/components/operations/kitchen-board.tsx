@@ -6,6 +6,7 @@ import { useMemo, useState, useTransition } from 'react';
 import { Check, Maximize, Minimize, TriangleAlert, Undo2 } from 'lucide-react';
 
 import { PROTEIN_LABELS } from '@/lib/labels';
+import { vi } from '@/lib/vi';
 import { cn } from '@/lib/utils';
 import { setKitchenUnitStateAction } from '@/server/actions/operations';
 
@@ -43,10 +44,10 @@ function shortNumber(orderNumber: string) {
 }
 
 const filterTabs: { key: 'active' | 'pending' | 'progress' | 'ready'; label: string }[] = [
-  { key: 'active', label: 'Active' },
-  { key: 'pending', label: 'Pending' },
-  { key: 'progress', label: 'In progress' },
-  { key: 'ready', label: 'Ready' },
+  { key: 'active', label: vi.kitchen.filterActive },
+  { key: 'pending', label: vi.kitchen.filterPending },
+  { key: 'progress', label: vi.kitchen.filterProgress },
+  { key: 'ready', label: vi.kitchen.filterReady },
 ];
 
 export function KitchenBoard({ units }: { units: KitchenUnit[] }) {
@@ -125,8 +126,8 @@ export function KitchenBoard({ units }: { units: KitchenUnit[] }) {
         <button
           type="button"
           onClick={() => void toggleFullscreen()}
-          aria-label={fullscreen ? 'Exit fullscreen' : 'Fullscreen kitchen display'}
-          title={fullscreen ? 'Exit fullscreen' : 'Fullscreen kitchen display'}
+          aria-label={fullscreen ? vi.common.exitFullscreen : vi.common.fullscreen}
+          title={fullscreen ? vi.common.exitFullscreen : vi.common.fullscreen}
           className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-card text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           {fullscreen ? (
@@ -173,19 +174,19 @@ export function KitchenBoard({ units }: { units: KitchenUnit[] }) {
                   >
                     {first.requestedWindow?.startLocal
                       ? `${first.requestedWindow.startLocal}${first.requestedWindow.endLocal ? `–${first.requestedWindow.endLocal}` : ''}`
-                      : 'any time'}
+                      : vi.kitchen.anyTime}
                   </span>
                 </div>
                 <div className="mt-1 flex items-center gap-2">
-                  <span className="text-xs text-muted-foreground capitalize">
-                    {first.fulfillment}
+                  <span className="text-xs text-muted-foreground">
+                    {vi.fulfillment[first.fulfillment]}
                   </span>
                   <div
                     className="h-1 flex-1 overflow-hidden rounded-full bg-muted"
                     role="progressbar"
                     aria-valuenow={packed}
                     aria-valuemax={total}
-                    aria-label={`${packed} of ${total} portions packed`}
+                    aria-label={`${packed}/${total} ${vi.kitchen.portionsPacked}`}
                   >
                     <div
                       className={cn(
@@ -232,7 +233,9 @@ export function KitchenBoard({ units }: { units: KitchenUnit[] }) {
                               </span>
                             ) : null}
                             {unit.kitchenState === 'prepared' ? (
-                              <span className="text-xs font-medium text-warning">prepared</span>
+                              <span className="text-xs font-medium text-warning">
+                                {vi.kitchen.preparedShort}
+                              </span>
                             ) : null}
                           </div>
                           {unit.note ? (
@@ -250,7 +253,7 @@ export function KitchenBoard({ units }: { units: KitchenUnit[] }) {
                                     className="mr-1 inline size-3.5 align-[-2px]"
                                     aria-hidden
                                   />
-                                  Allergy:{' '}
+                                  {vi.orderDetail.allergyLabel}
                                 </>
                               ) : null}
                               {unit.note}
@@ -261,7 +264,7 @@ export function KitchenBoard({ units }: { units: KitchenUnit[] }) {
                                 className="mr-1 inline size-3.5 align-[-2px]"
                                 aria-hidden
                               />
-                              Allergy — see order details
+                              {vi.kitchen.allergySeeOrder}
                             </p>
                           ) : null}
                         </div>
@@ -269,7 +272,7 @@ export function KitchenBoard({ units }: { units: KitchenUnit[] }) {
                           {prev ? (
                             <button
                               type="button"
-                              aria-label={`Move portion ${unit.index} back to ${prev}`}
+                              aria-label={`${vi.kitchen.moveBack} ${unit.index}`}
                               disabled={pending}
                               onClick={() => transition(unit.orderId, unit.itemId, prev)}
                               className="flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:bg-accent disabled:opacity-40"
@@ -289,12 +292,12 @@ export function KitchenBoard({ units }: { units: KitchenUnit[] }) {
                                   : 'bg-success text-white hover:bg-success/90 active:bg-success/80',
                               )}
                             >
-                              {next === 'prepared' ? 'Prepare' : 'Pack'}
+                              {next === 'prepared' ? vi.kitchen.prepare : vi.kitchen.pack}
                             </button>
                           ) : (
                             <span className="flex h-9 items-center gap-1 rounded-md px-2 text-sm font-medium text-success">
                               <Check className="size-4" aria-hidden />
-                              Packed
+                              {vi.kitchen.packed}
                             </span>
                           )}
                         </div>
@@ -311,9 +314,9 @@ export function KitchenBoard({ units }: { units: KitchenUnit[] }) {
         <p className="rounded-lg border border-border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
           {tickets.length
             ? filter === 'active'
-              ? 'All orders are ready. Completed tickets are in the Ready view.'
-              : 'No orders in this state.'
-            : 'Nothing to prepare for this date.'}
+              ? vi.kitchen.emptyReady
+              : vi.kitchen.emptyFilter
+            : vi.kitchen.emptyDate}
         </p>
       ) : null}
     </div>

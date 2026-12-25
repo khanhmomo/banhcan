@@ -360,7 +360,7 @@ export async function migrateDatabase(db: Db) {
       {
         $setOnInsert: {
           sku: 'TRAY',
-          name: 'Party Tray',
+          name: 'Khay lớn',
           defaultPriceCents: 6000,
           active: true,
           createdAt: now,
@@ -374,7 +374,7 @@ export async function migrateDatabase(db: Db) {
       {
         $setOnInsert: {
           sku: 'INDIVIDUAL',
-          name: 'Individual Portion',
+          name: 'Phần nhỏ',
           defaultPriceCents: 1500,
           active: true,
           createdAt: now,

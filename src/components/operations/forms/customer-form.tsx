@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import { TriangleAlert } from 'lucide-react';
 
+import { vi } from '@/lib/vi';
 import { createCustomerAction, updateCustomerAction } from '@/server/actions/operations';
 import type { CustomerDto } from '@/server/dto';
 import { Button } from '@/components/ui/button';
@@ -44,10 +45,12 @@ export function CustomerForm({ customer }: { customer?: CustomerDto }) {
   return (
     <div className="grid max-w-2xl gap-4">
       <section className="rounded-lg border border-border bg-card">
-        <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">Contact</h2>
+        <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
+          {vi.customers.contactSection}
+        </h2>
         <div className="grid gap-3 px-4 py-3 sm:grid-cols-2">
           <label className={labelClass}>
-            Name
+            {vi.customers.nameLabel}
             <Input
               value={displayName}
               onChange={(event) => setDisplayName(event.target.value)}
@@ -55,7 +58,7 @@ export function CustomerForm({ customer }: { customer?: CustomerDto }) {
             />
           </label>
           <label className={labelClass}>
-            Phone
+            {vi.customers.phoneLabel}
             <Input
               value={phone}
               onChange={(event) => setPhone(event.target.value)}
@@ -67,9 +70,7 @@ export function CustomerForm({ customer }: { customer?: CustomerDto }) {
         </div>
       </section>
 
-      <p className="text-xs text-muted-foreground">
-        Delivery locations are managed in the shared Address Book and during order entry.
-      </p>
+      <p className="text-xs text-muted-foreground">{vi.customers.locationsNote}</p>
 
       {error ? (
         <p
@@ -83,7 +84,11 @@ export function CustomerForm({ customer }: { customer?: CustomerDto }) {
 
       <div>
         <Button type="button" className="h-10 px-6" disabled={pending} onClick={submit}>
-          {pending ? 'Saving…' : customer ? 'Save customer' : 'Create customer'}
+          {pending
+            ? vi.common.saving
+            : customer
+              ? vi.customers.saveCustomer
+              : vi.customers.createCustomer}
         </Button>
       </div>
     </div>

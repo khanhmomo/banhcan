@@ -5,7 +5,7 @@ import { PasscodeForm } from '@/app/sign-in/passcode-form';
 import { getServerEnv } from '@/lib/env';
 import { getSession } from '@/server/session';
 
-export const metadata: Metadata = { title: 'Unlock' };
+export const metadata: Metadata = { title: 'Mở khóa' };
 
 export const dynamic = 'force-dynamic';
 
@@ -27,18 +27,17 @@ export default async function SignInPage() {
         {configured ? (
           <>
             <h1 className="text-xl font-semibold tracking-tight text-foreground">
-              Unlock this device
+              Mở khóa thiết bị này
             </h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              Enter the shared passcode. The device stays unlocked for 30 days.
+              Nhập mật mã dùng chung. Thiết bị sẽ được mở khóa trong 30 ngày.
             </p>
             <PasscodeForm />
           </>
         ) : (
           <div className="rounded-lg border border-warning/30 bg-warning/5 px-4 py-3 text-sm text-foreground">
-            Access control is not configured. The owner must set{' '}
-            <code className="text-xs">ACCESS_PASSCODE</code> and{' '}
-            <code className="text-xs">SESSION_SECRET</code> in the server environment.
+            Chưa cấu hình truy cập. Chủ nhà cần đặt <code className="text-xs">ACCESS_PASSCODE</code>{' '}
+            and <code className="text-xs">SESSION_SECRET</code> trong môi trường máy chủ.
           </div>
         )}
       </div>

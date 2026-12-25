@@ -15,6 +15,7 @@ import {
 
 import { formatCents } from '@/lib/money';
 import { formatPhone, PROTEIN_LABELS } from '@/lib/labels';
+import { vi } from '@/lib/vi';
 import { cn } from '@/lib/utils';
 import {
   createCustomerAction,
@@ -375,17 +376,17 @@ export function OrderForm({
           savedAddresses: [],
         });
         if (!created.ok || !created.id) {
-          setError(created.ok ? 'Customer could not be created' : created.error);
+          setError(created.ok ? 'Không tạo được khách hàng' : created.error);
           return;
         }
         customerId = created.id;
       }
       if (!customerId) {
-        setError('Select or create a customer first.');
+        setError(vi.orderForm.selectCustomerFirst);
         return;
       }
       if (!items.length) {
-        setError('Add at least one portion.');
+        setError(vi.orderForm.addPortionFirst);
         return;
       }
 
@@ -421,7 +422,7 @@ export function OrderForm({
             amountCents: dollarsToCents(depositAmount),
             method: depositMethod,
             idempotencyKey: `${idempotencyKey.current}-deposit`,
-            note: 'Deposit at order entry',
+            note: 'Đặt cọc khi tạo đơn',
           };
         }
         result = await createOrderAction(payload);
@@ -461,7 +462,7 @@ export function OrderForm({
 
   function confirmDiscard(): boolean {
     if (!dirty) return true;
-    return window.confirm('Discard unsaved changes?');
+    return window.confirm(vi.orderForm.discardConfirm);
   }
 
   function goBack() {
@@ -487,13 +488,12 @@ export function OrderForm({
       <div className="grid gap-1.5 text-sm">
         <div className="flex justify-between text-muted-foreground">
           <span>
-            {trayCount} tray{trayCount === 1 ? '' : 's'} · {individualCount} portion
-            {individualCount === 1 ? '' : 's'}
+            {trayCount} khay · {individualCount} phần
           </span>
           <span className="tabular-nums">{formatCents(subtotal)}</span>
         </div>
         <div className="flex items-center justify-between gap-2">
-          <span className="text-muted-foreground">Delivery fee</span>
+          <span className="text-muted-foreground">{vi.orderForm.deliveryFee}</span>
           <div className="relative w-24">
             <span className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-xs text-muted-foreground">
               $
@@ -501,7 +501,7 @@ export function OrderForm({
             <Input
               value={fee}
               onChange={(event) => setFee(event.target.value)}
-              aria-label="Delivery fee in dollars"
+              aria-label={vi.orderForm.deliveryFee}
               inputMode="decimal"
               placeholder="0.00"
               className="h-8 pl-5 text-right tabular-nums"
@@ -509,7 +509,7 @@ export function OrderForm({
           </div>
         </div>
         <div className="flex items-center justify-between gap-2">
-          <span className="text-muted-foreground">Discount</span>
+          <span className="text-muted-foreground">{vi.orderForm.discount}</span>
           <div className="relative w-24">
             <span className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-xs text-muted-foreground">
               $
@@ -517,7 +517,7 @@ export function OrderForm({
             <Input
               value={discount}
               onChange={(event) => setDiscount(event.target.value)}
-              aria-label="Discount in dollars"
+              aria-label={vi.orderForm.discount}
               inputMode="decimal"
               placeholder="0.00"
               className="h-8 pl-5 text-right tabular-nums"
@@ -526,7 +526,7 @@ export function OrderForm({
         </div>
       </div>
       <div className="mt-3 flex items-baseline justify-between border-t border-border pt-3">
-        <span className="text-sm font-medium text-muted-foreground">Total</span>
+        <span className="text-sm font-medium text-muted-foreground">{vi.orderForm.total}</span>
         <span className="text-xl font-semibold tracking-tight tabular-nums">
           {formatCents(total)}
         </span>
@@ -535,10 +535,10 @@ export function OrderForm({
   );
 
   const primaryLabel = pending
-    ? 'Saving…'
+    ? vi.common.saving
     : mode === 'create'
-      ? `Create order · ${formatCents(total)}`
-      : 'Save changes';
+      ? `${vi.orderForm.createOrderTotal} · ${formatCents(total)}`
+      : vi.common.saveChanges;
 
   if (!mounted) {
     return <div className="pb-24 lg:pb-8" aria-busy="true" />;
@@ -553,7 +553,7 @@ export function OrderForm({
           className="flex h-9 items-center gap-1 rounded-md px-2 text-sm font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           <ChevronLeft className="size-4" aria-hidden />
-          Cancel
+          {vi.common.cancel}
         </button>
       </div>
       <div className="grid gap-4 lg:grid-cols-[1fr_320px] lg:items-start">
@@ -562,7 +562,7 @@ export function OrderForm({
           {mode === 'create' ? (
             <section className="rounded-lg border border-border bg-card">
               <header className="flex items-center justify-between border-b border-border px-4 py-2.5">
-                <h2 className="text-sm font-semibold">Customer</h2>
+                <h2 className="text-sm font-semibold">{vi.orderForm.customerSection}</h2>
                 <div className="flex rounded-md border border-input p-0.5">
                   {(['existing', 'new'] as const).map((nextMode) => (
                     <button
@@ -576,7 +576,7 @@ export function OrderForm({
                           : 'text-muted-foreground hover:text-foreground',
                       )}
                     >
-                      {nextMode === 'existing' ? 'Existing' : 'New'}
+                      {vi.orderForm[nextMode]}
                     </button>
                   ))}
                 </div>
@@ -602,7 +602,7 @@ export function OrderForm({
                         size="sm"
                         onClick={() => setCustomer(null)}
                       >
-                        Change
+                        {vi.common.change}
                       </Button>
                     </div>
                   ) : (
@@ -615,8 +615,8 @@ export function OrderForm({
                         <Input
                           value={search}
                           onChange={(event) => setSearch(event.target.value)}
-                          placeholder="Search name or phone"
-                          aria-label="Search customers"
+                          placeholder={vi.customers.searchPlaceholder}
+                          aria-label={vi.common.search}
                           className="pl-8"
                           autoFocus={mode === 'create'}
                         />
@@ -649,9 +649,7 @@ export function OrderForm({
                         </ul>
                       ) : (
                         <p className="py-1 text-xs text-muted-foreground">
-                          {search.trim()
-                            ? 'No matching customers — switch to New to create one.'
-                            : 'Start typing to search, or pick New for a first-time customer.'}
+                          {search.trim() ? vi.customers.empty : vi.customers.startTyping}
                         </p>
                       )}
                     </div>
@@ -661,14 +659,14 @@ export function OrderForm({
                     <Input
                       value={newName}
                       onChange={(event) => setNewName(event.target.value)}
-                      placeholder="Customer name"
-                      aria-label="New customer name"
+                      placeholder={vi.customers.nameLabel}
+                      aria-label={vi.customers.nameLabel}
                     />
                     <Input
                       value={newPhone}
                       onChange={(event) => setNewPhone(event.target.value)}
-                      placeholder="Phone number"
-                      aria-label="New customer phone"
+                      placeholder={vi.customers.phoneLabel}
+                      aria-label={vi.customers.phoneLabel}
                       inputMode="tel"
                     />
                   </div>
@@ -680,11 +678,11 @@ export function OrderForm({
           {/* Portions */}
           <section className="rounded-lg border border-border bg-card">
             <header className="flex items-center justify-between border-b border-border px-4 py-2.5">
-              <h2 className="text-sm font-semibold">Portions</h2>
+              <h2 className="text-sm font-semibold">{vi.orderForm.portionsSection}</h2>
               {items.length ? (
                 <span className="text-xs text-muted-foreground">
-                  {items.length} total
-                  {customizedCount ? ` · ${customizedCount} customized` : ''}
+                  {items.length} phần
+                  {customizedCount ? ` · ${customizedCount} tùy chỉnh` : ''}
                 </span>
               ) : null}
             </header>
@@ -692,10 +690,10 @@ export function OrderForm({
               <div className="grid gap-2 sm:grid-cols-2">
                 {(
                   [
-                    { sku: 'TRAY', name: 'Party Tray', price: trayPrice, count: trayCount },
+                    { sku: 'TRAY', name: vi.orderForm.tray, price: trayPrice, count: trayCount },
                     {
                       sku: 'INDIVIDUAL',
-                      name: 'Individual Portion',
+                      name: vi.orderForm.individual,
                       price: individualPrice,
                       count: individualCount,
                     },
@@ -714,7 +712,7 @@ export function OrderForm({
                     <div className="flex shrink-0 items-center gap-1">
                       <button
                         type="button"
-                        aria-label={`Remove one ${product.name}`}
+                        aria-label={`Bớt một ${product.name}`}
                         disabled={!product.count}
                         onClick={() => stepQuantity(product.sku, -1)}
                         className="flex size-9 items-center justify-center rounded-md border border-input text-foreground transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-30"
@@ -729,7 +727,7 @@ export function OrderForm({
                       </span>
                       <button
                         type="button"
-                        aria-label={`Add one ${product.name}`}
+                        aria-label={`Thêm một ${product.name}`}
                         onClick={() => stepQuantity(product.sku, 1)}
                         className="flex size-9 items-center justify-center rounded-md bg-primary text-primary-foreground transition-colors outline-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring"
                       >
@@ -758,14 +756,14 @@ export function OrderForm({
                               )
                             }
                             aria-expanded={expanded}
-                            aria-label={`Portion ${index + 1} details`}
+                            aria-label={`${vi.orderForm.portion} ${index + 1}`}
                             className="flex min-w-0 flex-1 items-center gap-2 rounded-sm py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <span className="w-5 shrink-0 text-xs text-muted-foreground tabular-nums">
                               {index + 1}
                             </span>
                             <span className="shrink-0 text-sm font-medium">
-                              {item.productSku === 'TRAY' ? 'Tray' : 'Portion'}
+                              {item.productSku === 'TRAY' ? 'Khay' : 'Phần'}
                             </span>
                             <span
                               className={cn(
@@ -775,14 +773,14 @@ export function OrderForm({
                                   : 'text-muted-foreground',
                               )}
                             >
-                              {item.allergyFlag ? 'Allergy — ' : ''}
+                              {item.allergyFlag ? `${vi.orderForm.allergy} — ` : ''}
                               {item.proteinOption !== 'regular'
                                 ? PROTEIN_LABELS[item.proteinOption]
                                 : ''}
                               {item.note
                                 ? `${item.proteinOption !== 'regular' ? ' · ' : ''}${item.note}`
                                 : ''}
-                              {!customized ? 'Regular' : ''}
+                              {!customized ? vi.orderForm.regular : ''}
                             </span>
                             <ChevronDown
                               className={cn(
@@ -794,7 +792,7 @@ export function OrderForm({
                           </button>
                           <button
                             type="button"
-                            aria-label={`Remove portion ${index + 1}`}
+                            aria-label={`${vi.orderForm.removePortion} ${index + 1}`}
                             onClick={() =>
                               setItems((current) =>
                                 current.filter((entry) => entry.key !== item.key),
@@ -815,7 +813,7 @@ export function OrderForm({
                                     proteinOption: event.target.value as ItemDraft['proteinOption'],
                                   })
                                 }
-                                aria-label={`Protein for portion ${index + 1}`}
+                                aria-label={`${vi.orderForm.protein} — phần ${index + 1}`}
                                 className={cn(selectClass, 'h-9 w-auto min-w-36 text-xs')}
                               >
                                 {Object.entries(PROTEIN_LABELS).map(([value, label]) => (
@@ -840,7 +838,7 @@ export function OrderForm({
                                   }
                                   className="size-3.5 accent-destructive"
                                 />
-                                Allergy
+                                {vi.orderForm.allergy}
                               </label>
                             </div>
                             <Input
@@ -848,8 +846,8 @@ export function OrderForm({
                               onChange={(event) =>
                                 updateItem(item.key, { note: event.target.value })
                               }
-                              aria-label={`Instructions for portion ${index + 1}`}
-                              placeholder="Instructions — extra green onion, sauce on side…"
+                              aria-label={`${vi.orderForm.instructions} — phần ${index + 1}`}
+                              placeholder={vi.orderForm.instructionsPlaceholder}
                               className="h-9 text-sm"
                             />
                           </div>
@@ -860,7 +858,7 @@ export function OrderForm({
                 </ul>
               ) : (
                 <p className="mt-3 text-xs text-muted-foreground">
-                  Use the steppers above to add trays and portions.
+                  Dùng nút cộng/trừ ở trên để thêm khay và phần.
                 </p>
               )}
             </div>
@@ -868,8 +866,8 @@ export function OrderForm({
 
           {/* Fulfillment */}
           <section className="rounded-lg border border-border bg-card">
-            <header className="flex items-center justify-between border-b border-border px-4 py-2.5">
-              <h2 className="text-sm font-semibold">Fulfillment</h2>
+            <header className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 border-b border-border px-4 py-2.5">
+              <h2 className="text-sm font-semibold">{vi.fulfillment.label}</h2>
               <div className="flex rounded-md border border-input p-0.5">
                 {(['delivery', 'pickup'] as const).map((next) => (
                   <button
@@ -877,13 +875,13 @@ export function OrderForm({
                     type="button"
                     onClick={() => setFulfillment(next)}
                     className={cn(
-                      'h-7 rounded px-3 text-xs font-medium capitalize transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      'h-7 rounded px-3 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
                       fulfillment === next
                         ? 'bg-secondary text-foreground'
                         : 'text-muted-foreground hover:text-foreground',
                     )}
                   >
-                    {next}
+                    {vi.fulfillment[next]}
                   </button>
                 ))}
               </div>
@@ -895,8 +893,8 @@ export function OrderForm({
                   <Input
                     value={unit}
                     onChange={(event) => setUnit(event.target.value)}
-                    placeholder="Apt / unit / gate code (optional)"
-                    aria-label="Apartment, unit, or gate code"
+                    placeholder={vi.orderForm.unitPlaceholder}
+                    aria-label={vi.orderForm.unitPlaceholder}
                     className="h-9 text-sm"
                   />
                 </div>
@@ -912,13 +910,13 @@ export function OrderForm({
                   className={cn('size-3.5 transition-transform', detailsOpen && 'rotate-180')}
                   aria-hidden
                 />
-                {detailsOpen ? 'Hide' : 'Show'} time window, instructions and notes
+                {detailsOpen ? 'Ẩn' : 'Hiện'} giờ giao, hướng dẫn và ghi chú
               </button>
               {detailsOpen ? (
                 <div className="grid gap-2">
                   <div className="grid grid-cols-2 gap-2">
                     <label className="grid gap-1 text-xs font-medium text-muted-foreground">
-                      Window start
+                      Giờ bắt đầu
                       <Input
                         type="time"
                         value={windowStart}
@@ -927,7 +925,7 @@ export function OrderForm({
                       />
                     </label>
                     <label className="grid gap-1 text-xs font-medium text-muted-foreground">
-                      Window end
+                      Giờ kết thúc
                       <Input
                         type="time"
                         value={windowEnd}
@@ -940,16 +938,16 @@ export function OrderForm({
                     <Input
                       value={deliveryInstructions}
                       onChange={(event) => setDeliveryInstructions(event.target.value)}
-                      placeholder="Delivery instructions — gate code, drop-off notes"
-                      aria-label="Delivery instructions"
+                      placeholder={vi.orderForm.deliveryInstructionsPlaceholder}
+                      aria-label={vi.orderForm.deliveryInstructions}
                       className="h-9 text-sm"
                     />
                   ) : null}
                   <Input
                     value={customerNotes}
                     onChange={(event) => setCustomerNotes(event.target.value)}
-                    placeholder="Order notes visible to the team"
-                    aria-label="Order notes"
+                    placeholder={vi.orderForm.orderNotesPlaceholder}
+                    aria-label={vi.orderForm.orderNotes}
                     className="h-9 text-sm"
                   />
                 </div>
@@ -968,7 +966,7 @@ export function OrderForm({
                     onChange={(event) => setDepositEnabled(event.target.checked)}
                     className="size-4 accent-primary"
                   />
-                  Record a deposit now
+                  {vi.orderForm.recordDeposit}
                 </label>
                 {depositEnabled ? (
                   <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -979,7 +977,7 @@ export function OrderForm({
                       <Input
                         value={depositAmount}
                         onChange={(event) => setDepositAmount(event.target.value)}
-                        aria-label="Deposit amount in dollars"
+                        aria-label={vi.orderForm.deposit}
                         inputMode="decimal"
                         placeholder={(total / 100).toFixed(2)}
                         className="h-9 pl-6 tabular-nums"
@@ -992,13 +990,13 @@ export function OrderForm({
                           type="button"
                           onClick={() => setDepositMethod(method)}
                           className={cn(
-                            'h-8 rounded px-2.5 text-xs font-medium capitalize transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                            'h-8 rounded px-2.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
                             depositMethod === method
                               ? 'bg-secondary text-foreground'
                               : 'text-muted-foreground hover:text-foreground',
                           )}
                         >
-                          {method}
+                          {vi.methods[method]}
                         </button>
                       ))}
                     </div>
@@ -1012,7 +1010,7 @@ export function OrderForm({
         {/* Desktop summary sidebar */}
         <aside className="hidden lg:block lg:sticky lg:top-5">
           <section className="rounded-lg border border-border bg-card px-4 py-3">
-            <h2 className="mb-2 text-sm font-semibold">Summary</h2>
+            <h2 className="mb-2 text-sm font-semibold">{vi.orderForm.summary}</h2>
             {summaryContent}
             {error ? (
               <p
@@ -1034,11 +1032,11 @@ export function OrderForm({
             {!canSubmit && !pending ? (
               <p className="mt-2 text-center text-xs text-muted-foreground">
                 {!customerReady
-                  ? 'Select or enter a customer to continue.'
+                  ? vi.orderForm.selectCustomerHint
                   : !items.length
-                    ? 'Add at least one portion to continue.'
+                    ? vi.orderForm.addPortionHint
                     : fulfillment === 'delivery'
-                      ? 'Enter a delivery address to continue.'
+                      ? vi.orderForm.enterAddressHint
                       : ''}
               </p>
             ) : null}

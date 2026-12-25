@@ -11,6 +11,7 @@ import type { PaymentDto } from '@/server/dto';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
+import { vi } from '@/lib/vi';
 
 const selectClass =
   'h-9 w-full rounded-md border border-input bg-card px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25';
@@ -78,7 +79,7 @@ export function PaymentPanel({
     setError('');
     const cents = parseCents(amount);
     if (!cents) {
-      setError('Enter a payment amount.');
+      setError('Vui lòng nhập số tiền.');
       return;
     }
     startTransition(async () => {
@@ -103,7 +104,7 @@ export function PaymentPanel({
     if (!refundTarget) return;
     const cents = parseCents(refundAmount);
     if (!cents || !refundReason.trim()) {
-      setError('Refunds require an amount and a reason.');
+      setError('Hoàn tiền cần có số tiền và lý do.');
       return;
     }
     startTransition(async () => {
@@ -129,29 +130,35 @@ export function PaymentPanel({
 
   const statusLabel =
     balance === 0
-      ? { text: 'Paid in full', className: 'text-success' }
+      ? { text: vi.orderDetail.paidInFull, className: 'text-success' }
       : paidCents > 0
-        ? { text: `Partial — ${formatCents(balance)} due`, className: 'text-warning' }
-        : { text: `Unpaid — ${formatCents(balance)} due`, className: 'text-destructive' };
+        ? {
+            text: `${vi.paymentStates.partial} — còn ${formatCents(balance)}`,
+            className: 'text-warning',
+          }
+        : {
+            text: `${vi.paymentStates.unpaid} — còn ${formatCents(balance)}`,
+            className: 'text-destructive',
+          };
 
   return (
     <section className="rounded-lg border border-border bg-card">
       <header className="flex items-center justify-between gap-2 border-b border-border px-4 py-2.5">
-        <h2 className="text-sm font-semibold">Payments</h2>
+        <h2 className="text-sm font-semibold">{vi.orderDetail.payments}</h2>
         <span className={cn('text-xs font-medium', statusLabel.className)}>{statusLabel.text}</span>
       </header>
       <div className="grid gap-4 px-4 py-3">
         <dl className="grid grid-cols-3 gap-2 text-sm">
           <div>
-            <dt className="text-xs text-muted-foreground">Total</dt>
+            <dt className="text-xs text-muted-foreground">{vi.orderDetail.totalLabel}</dt>
             <dd className="font-semibold tabular-nums">{formatCents(totalCents)}</dd>
           </div>
           <div>
-            <dt className="text-xs text-muted-foreground">Collected</dt>
+            <dt className="text-xs text-muted-foreground">{vi.orderDetail.collectedLabel}</dt>
             <dd className="font-semibold tabular-nums">{formatCents(paidCents)}</dd>
           </div>
           <div>
-            <dt className="text-xs text-muted-foreground">Balance</dt>
+            <dt className="text-xs text-muted-foreground">{vi.orderDetail.outstanding}</dt>
             <dd
               className={cn(
                 'font-semibold tabular-nums',
@@ -178,7 +185,7 @@ export function PaymentPanel({
                   <div className="min-w-0">
                     <p className="font-medium">
                       {payment.kind === 'refund'
-                        ? `Refund via ${METHOD_LABELS[payment.method]}`
+                        ? `${vi.orderDetail.refund} qua ${METHOD_LABELS[payment.method]}`
                         : METHOD_LABELS[payment.method]}
                       <span className="ml-2 text-xs font-normal text-muted-foreground tabular-nums">
                         {formatDateTime(payment.receivedAt)}
@@ -198,7 +205,7 @@ export function PaymentPanel({
                         className="rounded-md px-2 py-1 text-xs font-medium text-muted-foreground outline-none hover:bg-destructive/10 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring"
                         onClick={() => openRefund(payment)}
                       >
-                        Refund
+                        {vi.orderDetail.refund}
                       </button>
                     ) : null}
                     <span
@@ -216,13 +223,13 @@ export function PaymentPanel({
             })}
           </ul>
         ) : (
-          <p className="text-sm text-muted-foreground">No payments recorded yet.</p>
+          <p className="text-sm text-muted-foreground">{vi.orderDetail.noPayments}</p>
         )}
 
         {refundTarget ? (
           <div className="grid gap-2.5 rounded-md border border-destructive/25 bg-destructive/5 p-3">
             <p className="text-sm font-medium">
-              Refund {METHOD_LABELS[refundTarget.method]} payment — up to{' '}
+              {vi.orderDetail.refundFor} {METHOD_LABELS[refundTarget.method]} — tối đa{' '}
               {formatCents(refundTarget.refundableCents)}
             </p>
             <div className="grid gap-2 sm:grid-cols-2">
@@ -233,7 +240,7 @@ export function PaymentPanel({
                 <Input
                   value={refundAmount}
                   onChange={(event) => setRefundAmount(event.target.value)}
-                  aria-label="Refund amount in dollars"
+                  aria-label={vi.orderDetail.refund}
                   inputMode="decimal"
                   className="h-9 pl-6 tabular-nums"
                 />
@@ -243,12 +250,12 @@ export function PaymentPanel({
                 onChange={(event) =>
                   setRefundMethod(event.target.value as (typeof METHODS)[number])
                 }
-                aria-label="Refund method"
+                aria-label={vi.orderDetail.refund}
                 className={selectClass}
               >
                 {METHODS.map((next) => (
                   <option key={next} value={next}>
-                    Refund via {METHOD_LABELS[next]}
+                    {vi.orderDetail.refund} qua {METHOD_LABELS[next]}
                   </option>
                 ))}
               </select>
@@ -256,8 +263,8 @@ export function PaymentPanel({
             <Input
               value={refundReason}
               onChange={(event) => setRefundReason(event.target.value)}
-              aria-label="Refund reason"
-              placeholder="Reason (required)"
+              aria-label={vi.orderDetail.refundReason}
+              placeholder={vi.orderDetail.refundReason}
               className="h-9 text-sm"
             />
             <div className="flex gap-2">
@@ -268,10 +275,10 @@ export function PaymentPanel({
                 disabled={pending}
                 onClick={submitRefund}
               >
-                Confirm refund
+                {vi.orderDetail.refundSubmit}
               </Button>
               <Button type="button" variant="ghost" size="sm" onClick={() => setRefundTarget(null)}>
-                Cancel
+                {vi.common.cancel}
               </Button>
             </div>
           </div>
@@ -287,7 +294,7 @@ export function PaymentPanel({
                 <Input
                   value={amount}
                   onChange={(event) => setAmount(event.target.value)}
-                  aria-label="Payment amount in dollars"
+                  aria-label={vi.orderDetail.amountLabel}
                   inputMode="decimal"
                   placeholder={(balance / 100).toFixed(2)}
                   className="h-10 pl-6 tabular-nums"
@@ -299,7 +306,7 @@ export function PaymentPanel({
                 className="h-10"
                 onClick={() => setAmount((balance / 100).toFixed(2))}
               >
-                Full balance
+                {vi.orderDetail.fullBalance}
               </Button>
             </div>
             <div className="flex rounded-md border border-input p-0.5">
@@ -309,13 +316,13 @@ export function PaymentPanel({
                   type="button"
                   onClick={() => setMethod(next)}
                   className={cn(
-                    'h-8 flex-1 rounded text-xs font-medium capitalize transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    'h-8 flex-1 rounded text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     method === next
                       ? 'bg-secondary text-foreground'
                       : 'text-muted-foreground hover:text-foreground',
                   )}
                 >
-                  {next}
+                  {vi.methods[next]}
                 </button>
               ))}
             </div>
@@ -325,7 +332,7 @@ export function PaymentPanel({
               disabled={pending}
               onClick={submitReceipt}
             >
-              {pending ? 'Recording…' : 'Record payment'}
+              {pending ? vi.common.saving : vi.orderDetail.recordPayment}
             </Button>
           </div>
         ) : null}

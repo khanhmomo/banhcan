@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { Lock, TriangleAlert } from 'lucide-react';
 
 import { operationsNavItems } from '@/config/navigation';
+import { vi } from '@/lib/vi';
 import { cn } from '@/lib/utils';
 import { lockDevice } from '@/server/auth-actions';
 
@@ -47,9 +48,9 @@ function ConfigurationWarning({ status }: { status: ShellIntegrationStatus }) {
     <div className="mx-4 mb-3 flex items-start gap-2 rounded-md border border-warning/30 bg-warning/5 px-3 py-2 text-xs leading-5 text-foreground">
       <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-warning" aria-hidden />
       <span>
-        {!status.database ? 'MongoDB is not configured. ' : ''}
-        {!status.auth ? 'Access passcode is not configured. ' : ''}
-        Operations are unavailable until setup is complete.
+        {!status.database ? 'Chưa cấu hình cơ sở dữ liệu. ' : ''}
+        {!status.auth ? 'Chưa cấu hình mật mã truy cập. ' : ''}
+        Chưa thể sử dụng cho đến khi hoàn tất cài đặt.
       </span>
     </div>
   );
@@ -64,10 +65,10 @@ function LockButton({ full = false }: { full?: boolean }) {
           'flex items-center justify-center gap-1.5 rounded-md text-xs font-medium text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
           full ? 'h-9 w-full border border-border' : 'size-9',
         )}
-        aria-label="Lock device"
+        aria-label={vi.common.lockDevice}
       >
         <Lock className="size-3.5" aria-hidden />
-        {full ? 'Lock device' : null}
+        {full ? vi.common.lockDevice : null}
       </button>
     </form>
   );
@@ -91,7 +92,7 @@ export function AppShell({
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-3 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground"
       >
-        Skip to content
+        {vi.common.skipToContent}
       </a>
 
       <div className="flex min-h-dvh w-full">
@@ -100,7 +101,7 @@ export function AppShell({
           <div className="border-b border-sidebar-border px-4 py-3.5">
             <Wordmark />
           </div>
-          <nav aria-label="Operations" className="flex-1 px-2 py-2">
+          <nav aria-label={vi.common.operations} className="flex-1 px-2 py-2">
             {operationsNavItems.map((item) => {
               const active = isActive(pathname, item.href);
               const Icon = item.icon;
@@ -162,7 +163,7 @@ export function AppShell({
 
       {/* Mobile bottom navigation */}
       <nav
-        aria-label="Operations"
+        aria-label={vi.common.operations}
         className={cn(
           'fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card pb-[env(safe-area-inset-bottom)] lg:hidden',
           orderEntryMode && 'hidden',

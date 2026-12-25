@@ -58,7 +58,8 @@ console.log(
 );
 
 console.log('starting dev server…');
-const server = spawn('npx', ['next', 'dev', '-p', String(PORT)], { env, stdio: 'pipe' });
+await run('npx', ['next', 'build']);
+const server = spawn('npx', ['next', 'start', '-p', String(PORT)], { env, stdio: 'pipe' });
 
 let browser;
 try {
@@ -81,9 +82,9 @@ try {
   const page = await desktop.newPage();
   page.setDefaultTimeout(60000);
   await page.goto(`${BASE}/sign-in`, { waitUntil: 'networkidle' });
-  await page.getByRole('textbox', { name: 'Passcode' }).fill('visual-qa-passcode');
-  await page.getByRole('textbox', { name: 'Device name (optional)' }).fill('Visual QA');
-  await page.getByRole('button', { name: 'Unlock' }).click();
+  await page.getByRole('textbox', { name: 'Mật mã' }).fill('visual-qa-passcode');
+  await page.getByRole('textbox', { name: 'Tên thiết bị (không bắt buộc)' }).fill('Visual QA');
+  await page.getByRole('button', { name: 'Mở khóa' }).click();
   await page.waitForURL(/\/orders/);
   const storageState = await desktop.storageState();
 
@@ -147,8 +148,11 @@ try {
     const last = rows.at(-1);
     if (!last) return { ok: false, reason: 'no order rows found' };
     const rect = last.getBoundingClientRect();
-    const navs = [...document.querySelectorAll('nav[aria-label="Operations"]')];
-    const nav = navs.find((el) => el.getBoundingClientRect().height > 0);
+    // Language-independent: the mobile bottom nav is the fixed-position nav.
+    const navs = [...document.querySelectorAll('nav')];
+    const nav = navs.find(
+      (el) => getComputedStyle(el).position === 'fixed' && el.getBoundingClientRect().height > 0,
+    );
     const navTop = nav ? nav.getBoundingClientRect().top : window.innerHeight;
     return {
       ok: rect.bottom <= navTop + 1,
@@ -165,6 +169,46 @@ try {
   if (!obstruction.ok) process.exitCode = 1;
   await qaPage.screenshot({ path: `${SCREENSHOT_DIR}/ui-mobile-orders-scrolled.png` });
   await qaPage.close();
+
+  // Horizontal overflow check: no page may scroll sideways or clip content
+  // beyond the viewport edge (Vietnamese labels are longer than English).
+  for (const path of ['/orders', '/delivery', '/kitchen', '/reports']) {
+    const overflowPage = await mobile.newPage();
+    await overflowPage.goto(`${BASE}${path}`, { waitUntil: 'networkidle' });
+    await overflowPage.waitForTimeout(800);
+    const overflow = await overflowPage.evaluate(() => {
+      const docOverflow = document.documentElement.scrollWidth - window.innerWidth;
+      const clipped = [...document.querySelectorAll('main span, main p, main a, main button')]
+        .filter((el) => {
+          const rect = el.getBoundingClientRect();
+          const style = getComputedStyle(el);
+          // ignore elements inside intentionally scrollable containers
+          let cur = el.parentElement;
+          while (cur) {
+            if (
+              getComputedStyle(cur).overflowX === 'auto' ||
+              getComputedStyle(cur).overflowX === 'scroll'
+            )
+              return false;
+            cur = cur.parentElement;
+          }
+          return (
+            rect.width > 2 && rect.right > window.innerWidth + 1 && style.overflow !== 'hidden'
+          );
+        })
+        .slice(0, 5)
+        .map((el) => (el.textContent || '').trim().slice(0, 40));
+      return { docOverflow, clipped };
+    });
+    const clean = overflow.docOverflow <= 0 && overflow.clipped.length === 0;
+    console.log(
+      clean
+        ? `  ok: no horizontal overflow on mobile ${path}`
+        : `  FAIL: horizontal overflow on mobile ${path} — doc +${overflow.docOverflow}px, clipped: ${overflow.clipped.join(' | ')}`,
+    );
+    if (!clean) process.exitCode = 1;
+    await overflowPage.close();
+  }
 
   // Small Android viewport spot check.
   const android = await browser.newContext({

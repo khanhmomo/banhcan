@@ -6,11 +6,12 @@ import { LocationForm } from '@/components/operations/forms/location-form';
 import { ConfigurationNotice } from '@/components/operations/configuration-notice';
 import { getServerEnv } from '@/lib/env';
 import { locationDto } from '@/server/dto';
+import { vi } from '@/lib/vi';
 import { requireSession } from '@/server/session';
 import { getLocation } from '@/server/services/locations';
 import { ServiceError } from '@/server/services/errors';
 
-export const metadata: Metadata = { title: 'Edit location' };
+export const metadata: Metadata = { title: vi.locationsPage.formTitleEdit };
 export const dynamic = 'force-dynamic';
 
 export default async function EditLocationPage({ params }: { params: Promise<{ id: string }> }) {
@@ -26,7 +27,7 @@ export default async function EditLocationPage({ params }: { params: Promise<{ i
   }
   return (
     <div>
-      <PageHeader title={`Edit — ${location.displayName}`} />
+      <PageHeader title={`${vi.locationsPage.editTitle}${location.displayName}`} />
       <LocationForm mode="edit" location={locationDto(location)} />
     </div>
   );

@@ -3,6 +3,7 @@ import { notFound, redirect } from 'next/navigation';
 
 import { OrderForm } from '@/components/operations/forms/order-form';
 import { PageHeader } from '@/components/operations/page-header';
+import { vi } from '@/lib/vi';
 import { requireSession } from '@/server/session';
 import { customerDto, orderDto, productDto } from '@/server/dto';
 import { getCustomer } from '@/server/services/customers';
@@ -10,7 +11,7 @@ import { ServiceError } from '@/server/services/errors';
 import { getOrder } from '@/server/services/orders';
 import { listActiveProducts } from '@/server/services/products';
 
-export const metadata: Metadata = { title: 'Edit order' };
+export const metadata: Metadata = { title: vi.orderForm.editOrderTitle };
 export const dynamic = 'force-dynamic';
 
 export default async function EditOrderPage({ params }: { params: Promise<{ id: string }> }) {
@@ -31,7 +32,7 @@ export default async function EditOrderPage({ params }: { params: Promise<{ id: 
 
   return (
     <div>
-      <PageHeader title={`Edit ${order.orderNumber}`} />
+      <PageHeader title={`${vi.orderForm.editOrderTitle} ${order.orderNumber}`} />
       <OrderForm
         mode="edit"
         products={products.map(productDto)}

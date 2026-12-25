@@ -8,10 +8,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { getServerEnv } from '@/lib/env';
 import { formatPhone } from '@/lib/labels';
+import { vi } from '@/lib/vi';
 import { requireSession } from '@/server/session';
 import { listCustomers } from '@/server/services/customers';
 
-export const metadata: Metadata = { title: 'Customers' };
+export const metadata: Metadata = { title: vi.customers.title };
 export const dynamic = 'force-dynamic';
 
 export default async function CustomersPage({
@@ -25,7 +26,7 @@ export default async function CustomersPage({
   if (!getServerEnv().MONGODB_URI) {
     return (
       <div>
-        <PageHeader title="Customers" />
+        <PageHeader title={vi.customers.title} />
         <ConfigurationNotice />
       </div>
     );
@@ -35,12 +36,12 @@ export default async function CustomersPage({
   return (
     <div>
       <PageHeader
-        title="Customers"
+        title={vi.customers.title}
         actions={
           <Button asChild size="sm" className="h-9">
             <Link href="/customers/new">
               <Plus aria-hidden />
-              New customer
+              {vi.customers.newCustomer}
             </Link>
           </Button>
         }
@@ -53,8 +54,8 @@ export default async function CustomersPage({
         <Input
           name="q"
           defaultValue={query}
-          placeholder="Search name or phone"
-          aria-label="Search customers"
+          placeholder={vi.customers.searchPlaceholder}
+          aria-label={vi.common.search}
           className="h-9 pl-8"
         />
       </form>
@@ -78,14 +79,14 @@ export default async function CustomersPage({
                   {customer.savedAddresses[0].line1}, {customer.savedAddresses[0].city}
                 </p>
               ) : (
-                <p className="text-xs text-muted-foreground">No saved address</p>
+                <p className="text-xs text-muted-foreground">{vi.customers.noSavedAddress}</p>
               )}
             </div>
           </Link>
         ))}
         {!customers.length ? (
           <p className="px-4 py-10 text-center text-sm text-muted-foreground">
-            No customers found{query ? ` for “${query}”` : ''}.
+            {query ? vi.customers.emptySearch : vi.customers.empty}
           </p>
         ) : null}
       </div>

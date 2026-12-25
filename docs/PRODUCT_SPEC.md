@@ -57,3 +57,7 @@ Customer website, online checkout, live delivery tracking, accounting integratio
 ## UX acceptance
 
 Three actions to finish standard job: mark prepared, mark packed, confirm delivery/payment. Under pressure, clear large status labels; never bury custom instructions. Date switching never affects an active trip. No real data in fixtures or screenshots. Vietnamese/English choice is configurable once owner confirms.
+
+## Localization
+
+The application is Vietnamese-only for all user-facing surfaces (navigation, actions, statuses, validation, notifications, empty states). Canonical terminology: Đơn hàng (orders), Khách hàng (customers), Bếp (kitchen), Giao hàng (delivery), Doanh thu (reports), Sổ địa chỉ (address book), Khay lớn (party tray), Phần nhỏ (individual portion), Bổ sung vị trí (resolve location), Còn phải thu (outstanding balance). Dates display as DD/MM/YYYY; currency remains USD. Proper names, addresses, and user-entered content are never translated.

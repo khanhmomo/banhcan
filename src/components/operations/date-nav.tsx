@@ -5,6 +5,7 @@ import { Suspense } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 import { businessDate } from '@/domain/operations';
+import { vi } from '@/lib/vi';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
@@ -40,14 +41,14 @@ function DateNavInner() {
         variant="outline"
         size="sm"
         className="h-9 w-8 px-0"
-        aria-label="Previous day"
+        aria-label={vi.common.previousDay}
         onClick={() => navigate(shiftDate(value, -1))}
       >
         <ChevronLeft aria-hidden />
       </Button>
       <Input
         type="date"
-        aria-label="Business date"
+        aria-label={vi.common.businessDate}
         value={value}
         onChange={(event) => navigate(event.target.value)}
         className="h-9 w-[9.5rem] text-center"
@@ -57,7 +58,7 @@ function DateNavInner() {
         variant="outline"
         size="sm"
         className="h-9 w-8 px-0"
-        aria-label="Next day"
+        aria-label={vi.common.nextDay}
         onClick={() => navigate(shiftDate(value, 1))}
       >
         <ChevronRight aria-hidden />
@@ -70,7 +71,7 @@ function DateNavInner() {
           className="h-9 px-2 text-xs"
           onClick={() => navigate(today)}
         >
-          Today
+          {vi.common.today}
         </Button>
       ) : null}
     </div>

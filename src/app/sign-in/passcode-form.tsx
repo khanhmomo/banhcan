@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 
+import { vi } from '@/lib/vi';
 import { unlockWithPasscode } from '@/server/auth-actions';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -38,21 +39,21 @@ export function PasscodeForm() {
     >
       <Input
         type="password"
-        aria-label="Passcode"
+        aria-label={vi.auth.passcode}
         value={passcode}
         onChange={(event) => setPasscode(event.target.value)}
         autoComplete="current-password"
         autoFocus
         required
-        placeholder="Passcode"
+        placeholder={vi.auth.passcode}
         className="h-11 px-3 text-center text-lg tracking-[0.25em]"
       />
       <Input
         type="text"
-        aria-label="Device name (optional)"
+        aria-label={vi.auth.deviceName}
         value={device}
         onChange={(event) => setDevice(event.target.value)}
-        placeholder="Device name (optional) — e.g. Kitchen iPad"
+        placeholder="Tên thiết bị — ví dụ: iPad của bếp"
         maxLength={60}
         className="h-11"
       />
@@ -65,7 +66,7 @@ export function PasscodeForm() {
         </p>
       ) : null}
       <Button type="submit" disabled={pending || !passcode} className="h-11 w-full">
-        {pending ? 'Unlocking…' : 'Unlock'}
+        {pending ? vi.auth.unlocking : vi.auth.unlock}
       </Button>
     </form>
   );

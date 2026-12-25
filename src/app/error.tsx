@@ -20,15 +20,15 @@ export default function Error({
     <div className="flex min-h-[50dvh] items-center justify-center">
       <Card className="w-full max-w-lg">
         <CardHeader>
-          <CardTitle>Something went wrong</CardTitle>
+          <CardTitle>Có lỗi xảy ra</CardTitle>
           <CardDescription>
-            The operation was not completed. Refresh and try again; if this were a live workflow,
-            verify the server state before repeating a payment or delivery action.
+            Thao tác chưa hoàn tất. Tải lại rồi thử lại; nếu đang thu tiền hoặc giao hàng, kiểm tra
+            lại trạng thái trước khi thực hiện lại.
           </CardDescription>
         </CardHeader>
         <CardContent>
           <Button type="button" onClick={reset} className="w-full sm:w-auto">
-            Try again
+            Thử lại
           </Button>
         </CardContent>
       </Card>

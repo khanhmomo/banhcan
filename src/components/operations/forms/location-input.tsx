@@ -6,6 +6,7 @@ import { BadgeCheck, Clock, Link2, MapPin, TriangleAlert } from 'lucide-react';
 import { looksLikeStreetAddress } from '@/lib/location-text';
 import { parseGoogleMapsLink } from '@/lib/maps-link';
 import { cn } from '@/lib/utils';
+import { vi } from '@/lib/vi';
 import { Input } from '@/components/ui/input';
 
 type Suggestion = {
@@ -140,8 +141,8 @@ export function LocationInput({
               setOpen(false);
             }
           }}
-          placeholder="Street address, place name, or Google Maps link"
-          aria-label="Delivery address"
+          placeholder={vi.orderForm.addressPlaceholder}
+          aria-label={vi.orderForm.deliveryAddress}
           aria-expanded={open && shown.length > 0}
           aria-autocomplete="list"
           role="combobox"
@@ -159,7 +160,7 @@ export function LocationInput({
         >
           {exact.length ? (
             <li className="px-2.5 pt-2 pb-0.5 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
-              Saved locations
+              {vi.orderForm.suggestionsSaved}
             </li>
           ) : null}
           {shown.map((suggestion, index) => (
@@ -187,7 +188,9 @@ export function LocationInput({
                   </span>
                   <span className="block truncate text-xs text-muted-foreground">
                     {suggestion.formattedAddress ?? suggestion.originalText}
-                    {suggestion.aliases.length ? ` · also: ${suggestion.aliases.join(', ')}` : ''}
+                    {suggestion.aliases.length
+                      ? ` · còn gọi: ${suggestion.aliases.join(', ')}`
+                      : ''}
                   </span>
                 </span>
               </button>
@@ -195,7 +198,7 @@ export function LocationInput({
           ))}
           {partial.length && exact.length ? null : partial.length ? (
             <li className="pointer-events-none px-2.5 pt-1 pb-1 text-[10px] text-muted-foreground">
-              Similar saved locations — select one or keep typing
+              {vi.orderForm.suggestionsSimilar}
             </li>
           ) : null}
         </ul>
@@ -205,7 +208,7 @@ export function LocationInput({
       {linked ? (
         <p className="mt-1.5 flex items-center gap-1.5 text-xs text-success">
           <BadgeCheck className="size-3.5" aria-hidden />
-          Linked to a saved location
+          {vi.orderForm.linkedSaved}
         </p>
       ) : meaning.kind === 'link' ? (
         <p
@@ -216,20 +219,20 @@ export function LocationInput({
         >
           <Link2 className="size-3.5" aria-hidden />
           {meaning.routable
-            ? 'Google Maps link — coordinates recognized'
+            ? vi.orderForm.linkRoutable
             : meaning.shortened
-              ? 'Shortened Maps link — will need confirmation before routing'
-              : 'Google Maps link — needs confirmation before routing'}
+              ? vi.orderForm.linkShortened
+              : vi.orderForm.linkNeedsConfirm}
         </p>
       ) : meaning.kind === 'street' ? (
         <p className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
           <Clock className="size-3.5" aria-hidden />
-          Street address — verification pending; confirm before delivery
+          {vi.orderForm.streetPending}
         </p>
       ) : meaning.kind === 'unresolved' ? (
         <p className="mt-1.5 flex items-center gap-1.5 text-xs text-amber-700">
           <TriangleAlert className="size-3.5" aria-hidden />
-          Not a recognized address — order can be created, but must be resolved before delivery
+          {vi.orderForm.unresolvedHint}
         </p>
       ) : null}
     </div>

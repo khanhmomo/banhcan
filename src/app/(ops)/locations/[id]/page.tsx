@@ -8,11 +8,12 @@ import { Button } from '@/components/ui/button';
 import { getServerEnv } from '@/lib/env';
 import { ConfigurationNotice } from '@/components/operations/configuration-notice';
 import { formatDateTime } from '@/lib/labels';
+import { vi } from '@/lib/vi';
 import { requireSession } from '@/server/session';
 import { getLocation } from '@/server/services/locations';
 import { ServiceError } from '@/server/services/errors';
 
-export const metadata: Metadata = { title: 'Location' };
+export const metadata: Metadata = { title: vi.locationsPage.title };
 export const dynamic = 'force-dynamic';
 
 export default async function LocationPage({ params }: { params: Promise<{ id: string }> }) {
@@ -28,17 +29,20 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
   }
 
   const rows: Array<[string, string | undefined]> = [
-    ['Address text', location.originalText],
-    ['Formatted address', location.formattedAddress],
-    ['Aliases', location.aliases.length ? location.aliases.join(', ') : undefined],
-    ['Place ID', location.placeId],
+    [vi.locationsPage.addressText, location.originalText],
+    [vi.locationsPage.formattedAddress, location.formattedAddress],
     [
-      'Coordinates',
+      vi.locationsPage.aliasesLabel,
+      location.aliases.length ? location.aliases.join(', ') : undefined,
+    ],
+    [vi.locationsPage.placeId, location.placeId],
+    [
+      vi.locationsPage.coordinates,
       location.lat !== undefined && location.lng !== undefined
         ? `${location.lat}, ${location.lng}`
         : undefined,
     ],
-    ['Delivery instructions', location.deliveryInstructions],
+    [vi.locationsPage.instructionsLabel, location.deliveryInstructions],
   ];
 
   return (
@@ -49,7 +53,7 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
           <Button asChild variant="outline" size="sm" className="h-8">
             <Link href={`/locations/${location._id.toString()}/edit`}>
               <Pencil className="size-3.5" aria-hidden />
-              Edit
+              {vi.common.edit}
             </Link>
           </Button>
         }
@@ -64,11 +68,11 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
             }
           >
             {location.verification === 'verified'
-              ? 'Verified — routing-ready'
+              ? vi.locationsPage.verificationVerified
               : location.verification === 'manual'
-                ? 'Manually confirmed — usable for delivery'
-                : 'Unverified — not routing-ready'}
-            {location.archivedAt ? ' · archived' : ''}
+                ? vi.locationsPage.verificationManualLong
+                : vi.locationsPage.verificationUnverifiedLong}
+            {location.archivedAt ? ` · ${vi.locationsPage.archived}` : ''}
           </span>
         </div>
         <dl className="grid gap-2.5 px-4 py-3 text-sm">
@@ -91,15 +95,15 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
                   className="flex items-center gap-1 break-all text-primary underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <ExternalLink className="size-3 shrink-0" aria-hidden />
-                  Open in Google Maps
+                  {vi.orderDetail.openInMaps}
                 </a>
               </dd>
             </div>
           ) : null}
         </dl>
         <p className="border-t border-border px-4 py-2 text-xs text-muted-foreground">
-          Created {formatDateTime(location.createdAt.toISOString())} · updated{' '}
-          {formatDateTime(location.updatedAt.toISOString())}
+          {vi.locationsPage.createdLabel} {formatDateTime(location.createdAt.toISOString())} ·{' '}
+          {vi.locationsPage.updatedLabel} {formatDateTime(location.updatedAt.toISOString())}
         </p>
       </div>
     </div>

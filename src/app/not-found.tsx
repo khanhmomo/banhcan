@@ -8,12 +8,12 @@ export default function NotFound() {
     <div className="flex min-h-[50dvh] items-center justify-center">
       <Card className="w-full max-w-lg">
         <CardHeader>
-          <CardTitle>Page not found</CardTitle>
-          <CardDescription>The requested operations page does not exist.</CardDescription>
+          <CardTitle>Không tìm thấy trang</CardTitle>
+          <CardDescription>Trang này không tồn tại.</CardDescription>
         </CardHeader>
         <CardContent>
           <Button asChild>
-            <Link href="/orders">Return to orders</Link>
+            <Link href="/orders">Về trang đơn hàng</Link>
           </Button>
         </CardContent>
       </Card>

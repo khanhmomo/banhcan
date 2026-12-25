@@ -14,7 +14,7 @@ export const metadata: Metadata = {
     default: 'Bánh Căn Ops',
     template: '%s | Bánh Căn Ops',
   },
-  description: 'Internal order, kitchen and delivery operations for a family bánh căn business.',
+  description: 'Quản lý đơn hàng, bếp và giao hàng cho tiệm bánh căn gia đình.',
   robots: { index: false, follow: false },
 };
 
@@ -27,7 +27,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={inter.variable}>
+    <html lang="vi" className={inter.variable}>
       <body style={{ fontFamily: 'var(--font-inter), ui-sans-serif, system-ui, sans-serif' }}>
         {children}
       </body>

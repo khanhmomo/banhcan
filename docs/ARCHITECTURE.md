@@ -51,3 +51,14 @@ Installable manifest/icons, standalone display, home-screen instructions for iOS
 ## Environments
 
 Local/test/staging/prod separation; no production customers in staging. .env.example placeholders only. Database least privilege, backups and restore drill; rotate secrets. Deploy preview to staging and manually QA phone + tablet. Owner approve before enabling real billing or production credentials. No Git push or deploy without authorized destination. Observability: health endpoint, structured redacted events, request IDs, error monitoring; no unnecessary enterprise dashboards.
+
+## Localization
+
+The user-facing application is Vietnamese-only (`html lang="vi"`); there is no language switcher.
+
+- **Central strings**: `src/lib/vi.ts` is the single source of Vietnamese interface copy, organized by surface (nav, orders, orderForm, orderDetail, kitchen, delivery, reports, customers, locationsPage, location resolution, auth). New UI surfaces must add strings there rather than hard-coding copy.
+- **Enum → label maps**: `src/lib/labels.ts` exposes `PROTEIN_LABELS`, `METHOD_LABELS`, `STATE_LABELS`, `KITCHEN_LABELS` plus `formatPhone`/`formatTime`/`formatDateTime`/`formatBusinessDate` (DD/MM/YYYY display). Database enums and identifiers remain English; translation happens only at presentation.
+- **Error translation**: `src/lib/error-vi.ts` maps server error messages (service errors, Zod messages) to Vietnamese at the presentation layer. All server actions funnel through `toErrorResult`, which applies the translation before returning errors to the client.
+- **Regional formats preserved**: USD currency, America/Chicago business timezone, US phone/address formats, and Zelle/Venmo names are unchanged. Calendar dates render DD/MM/YYYY; business-date logic stays ISO internally.
+- **Product names**: seeded product names are Vietnamese (`Khay lớn`, `Phần nhỏ`) and snapshot into orders; historical order snapshots are never rewritten.
+- Source identifiers, API contracts, database fields/enums, and technical docs remain English. User-entered content (names, addresses, instructions) is never translated.

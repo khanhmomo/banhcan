@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { ZodError } from 'zod';
 
+import { translateError } from '@/lib/error-vi';
 import { requireSession } from '@/server/session';
 import { createCustomer, updateCustomer } from '@/server/services/customers';
 import { ServiceError } from '@/server/services/errors';
@@ -29,12 +30,12 @@ function toErrorResult(error: unknown): ActionResult {
   if (error instanceof ServiceError || error instanceof ZodError) {
     const message =
       error instanceof ZodError ? (error.issues[0]?.message ?? 'Invalid input') : error.message;
-    return { ok: false, error: message };
+    return { ok: false, error: translateError(message) };
   }
   if (error instanceof Error && error.message.includes('MongoDB is not configured')) {
-    return { ok: false, error: 'Database is not configured. Contact the owner.' };
+    return { ok: false, error: translateError('Database is not configured. Contact the owner.') };
   }
-  return { ok: false, error: 'Something went wrong. Please retry.' };
+  return { ok: false, error: translateError('Something went wrong. Please retry.') };
 }
 
 function refresh() {

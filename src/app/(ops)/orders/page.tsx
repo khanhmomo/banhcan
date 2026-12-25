@@ -9,12 +9,13 @@ import { PageHeader } from '@/components/operations/page-header';
 import { StatStrip } from '@/components/operations/stat-strip';
 import { Button } from '@/components/ui/button';
 import { getServerEnv } from '@/lib/env';
+import { vi } from '@/lib/vi';
 import { formatCents } from '@/lib/money';
 import { requireSession } from '@/server/session';
 import { resolveBusinessDateParam } from '@/server/business-date';
 import { listOrdersWithPayments } from '@/server/services/orders';
 
-export const metadata: Metadata = { title: 'Orders' };
+export const metadata: Metadata = { title: vi.nav.orders };
 export const dynamic = 'force-dynamic';
 
 export default async function OrdersPage({
@@ -28,7 +29,7 @@ export default async function OrdersPage({
   if (!getServerEnv().MONGODB_URI) {
     return (
       <div>
-        <PageHeader title="Orders" />
+        <PageHeader title={vi.nav.orders} />
         <ConfigurationNotice />
       </div>
     );
@@ -70,14 +71,14 @@ export default async function OrdersPage({
   return (
     <div>
       <PageHeader
-        title="Orders"
+        title={vi.nav.orders}
         actions={
           <>
             <DateNav />
             <Button asChild size="sm" className="h-9">
               <Link href={`/orders/new?date=${date}`}>
                 <Plus aria-hidden />
-                New order
+                {vi.orders.newOrder}
               </Link>
             </Button>
           </>
@@ -85,15 +86,15 @@ export default async function OrdersPage({
       />
       <StatStrip
         stats={[
-          { label: 'Orders', value: active.length },
-          { label: 'Booked', value: formatCents(bookedCents) },
-          { label: 'Collected', value: formatCents(collectedCents) },
+          { label: vi.orders.summary.orders, value: active.length },
+          { label: vi.orders.summary.booked, value: formatCents(bookedCents) },
+          { label: vi.orders.summary.collected, value: formatCents(collectedCents) },
           {
-            label: 'Outstanding',
+            label: vi.orders.summary.outstanding,
             value: formatCents(outstandingCents),
             tone: outstandingCents > 0 ? 'warning' : 'default',
           },
-          { label: 'Kitchen ready', value: `${readyCount}/${active.length}` },
+          { label: vi.orders.summary.kitchenReady, value: `${readyCount}/${active.length}` },
         ]}
       />
       <OrdersTable rows={tableRows} />

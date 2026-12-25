@@ -8,13 +8,15 @@ import { Button } from '@/components/ui/button';
 import { formatCents } from '@/lib/money';
 import { formatPhone } from '@/lib/labels';
 import { cn } from '@/lib/utils';
+import { vi } from '@/lib/vi';
+import { formatBusinessDate } from '@/lib/labels';
 import { requireSession } from '@/server/session';
 import { getCustomer } from '@/server/services/customers';
 import { ServiceError } from '@/server/services/errors';
 import { listCustomerOrders } from '@/server/services/orders';
 import { orderTotalCents } from '@/server/services/payments';
 
-export const metadata: Metadata = { title: 'Customer detail' };
+export const metadata: Metadata = { title: vi.customers.title };
 export const dynamic = 'force-dynamic';
 
 export default async function CustomerDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -37,7 +39,7 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
           <Button asChild variant="outline" size="sm" className="h-8">
             <Link href={`/customers/${id}/edit`}>
               <Pencil className="size-3.5" aria-hidden />
-              Edit
+              {vi.common.edit}
             </Link>
           </Button>
         }
@@ -49,7 +51,7 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
       <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
         <section className="rounded-lg border border-border bg-card">
           <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
-            Saved addresses
+            {vi.customers.savedAddresses}
           </h2>
           {customer.savedAddresses.length ? (
             <ul className="divide-y divide-border/60">
@@ -68,13 +70,15 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
               ))}
             </ul>
           ) : (
-            <p className="px-4 py-4 text-sm text-muted-foreground">No saved addresses yet.</p>
+            <p className="px-4 py-4 text-sm text-muted-foreground">
+              {vi.customers.noSavedAddresses}
+            </p>
           )}
         </section>
 
         <section className="rounded-lg border border-border bg-card">
           <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
-            Order history
+            {vi.customers.orderHistory}
           </h2>
           {orders.length ? (
             <ul className="divide-y divide-border/60">
@@ -88,14 +92,17 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
                       <p className="font-medium tabular-nums">
                         {order.orderNumber}
                         <span className="ml-2 text-xs font-normal text-muted-foreground">
-                          {order.businessDate}
+                          {formatBusinessDate(order.businessDate)}
                         </span>
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        {order.items.length} portion{order.items.length === 1 ? '' : 's'} ·{' '}
-                        {order.fulfillment}
+                        {order.items.length} {vi.customers.portionsCount} ·{' '}
+                        {vi.fulfillment[order.fulfillment]}
                         {order.state === 'canceled' ? (
-                          <span className="text-destructive"> · canceled</span>
+                          <span className="text-destructive">
+                            {' '}
+                            · {vi.paymentStates.canceled.toLowerCase()}
+                          </span>
                         ) : null}
                       </p>
                     </div>
@@ -112,7 +119,7 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
               ))}
             </ul>
           ) : (
-            <p className="px-4 py-4 text-sm text-muted-foreground">No orders yet.</p>
+            <p className="px-4 py-4 text-sm text-muted-foreground">{vi.customers.noOrders}</p>
           )}
         </section>
       </div>

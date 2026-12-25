@@ -83,13 +83,15 @@ try {
   await page.goto(`${BASE}/orders`, { waitUntil: 'domcontentloaded' });
   await page.waitForURL(/sign-in/);
   check(page.url().includes('/sign-in'), 'unauthenticated /orders redirects to /sign-in');
-  await page.getByRole('textbox', { name: 'Passcode' }).fill('definitely-wrong');
-  await page.getByRole('button', { name: 'Unlock' }).click();
-  await page.getByText('Incorrect passcode').waitFor();
+  await page.getByRole('textbox', { name: 'Mật mã' }).fill('definitely-wrong');
+  await page.getByRole('button', { name: 'Mở khóa' }).click();
+  await page.getByText('Sai mật mã. Vui lòng thử lại.').waitFor();
   check(true, 'wrong passcode rejected');
-  await page.getByRole('textbox', { name: 'Passcode' }).fill(passcode);
-  await page.getByRole('textbox', { name: 'Device name (optional)' }).fill('Atlas verification');
-  await page.getByRole('button', { name: 'Unlock' }).click();
+  await page.getByRole('textbox', { name: 'Mật mã' }).fill(passcode);
+  await page
+    .getByRole('textbox', { name: 'Tên thiết bị (không bắt buộc)' })
+    .fill('Atlas verification');
+  await page.getByRole('button', { name: 'Mở khóa' }).click();
   await page.waitForURL(/\/orders/);
   check(/\/orders/.test(page.url()), 'real passcode unlocks the app');
   const cookies = await context.cookies();
@@ -98,60 +100,57 @@ try {
 
   console.log('2. create customer through the UI');
   await page.goto(`${BASE}/customers/new`);
-  await page.getByLabel('Name').fill('Atlas Live Verify');
-  await page.getByLabel('Phone').fill('7135550182');
-  await page.getByRole('button', { name: 'Add address' }).click();
-  await page.getByLabel('Street address').fill('1000 Atlas Street');
-  await page.getByLabel('City').first().fill('Houston');
-  await page.getByLabel('ZIP').fill('77002');
-  await page.getByRole('button', { name: 'Create customer' }).click();
+  await page.getByLabel('Tên khách hàng').fill('Atlas Live Verify');
+  await page.getByLabel('Số điện thoại').fill('7135550182');
+  await page.getByRole('button', { name: 'Tạo khách hàng' }).click();
   await page.waitForURL(/\/customers\/[a-f\d]{24}/);
   check(true, 'customer created on Atlas through the app');
 
   console.log('3. create order through the UI');
   await page.goto(`${BASE}/orders/new`);
-  await page.getByLabel('Search customers').fill('Atlas');
+  await page.getByLabel('Tìm kiếm').fill('Atlas');
   await page
     .getByRole('button', { name: /Atlas Live Verify/ })
     .first()
     .click();
-  await page.getByRole('button', { name: 'Add one Party Tray' }).click();
-  await page.getByRole('button', { name: 'Add one Individual Portion' }).click();
-  await page.getByRole('button', { name: 'Portion 1 details' }).click();
-  await page.getByLabel('Instructions for portion 1').fill('NO SHRIMP — severe allergy');
-  await page.getByRole('checkbox', { name: 'Allergy' }).first().check();
-  await page.locator('button:visible', { hasText: 'Create order' }).first().click();
+  await page.getByLabel('Địa chỉ giao hàng').fill('1000 Atlas Street, Houston, TX 77002');
+  await page.getByRole('button', { name: 'Thêm một Khay lớn' }).click();
+  await page.getByRole('button', { name: 'Thêm một Phần nhỏ' }).click();
+  await page.getByRole('button', { name: 'Phần 1', exact: true }).click();
+  await page.getByLabel('Ghi chú — phần 1').fill('NO SHRIMP — severe allergy');
+  await page.getByRole('checkbox', { name: 'Dị ứng' }).first().check();
+  await page.locator('button:visible', { hasText: 'Tạo đơn' }).first().click();
   await page.waitForURL(/\/orders\/[a-f\d]{24}/);
   check(true, 'order created on Atlas through the app');
   check(
     await page
-      .getByText(/Allergy: NO SHRIMP/)
+      .getByText(/Dị ứng: NO SHRIMP/)
       .first()
       .isVisible(),
     'allergy instruction visible on order detail',
   );
 
   console.log('4. record full payment');
-  await page.getByRole('button', { name: 'Full balance' }).click();
-  await page.getByRole('button', { name: 'Record payment' }).click();
-  await page.getByText('Paid in full').waitFor();
+  await page.getByRole('button', { name: 'Toàn bộ số còn lại' }).click();
+  await page.getByRole('button', { name: 'Thu tiền' }).click();
+  await page.getByText('Đã thanh toán đủ').waitFor();
   check(true, 'payment recorded against Atlas');
 
   console.log('5. kitchen transitions against Atlas');
   await page.goto(`${BASE}/kitchen`);
   await page.getByText('NO SHRIMP — severe allergy').first().waitFor();
-  await page.getByRole('button', { name: 'Prepare', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Làm xong', exact: true }).first().click();
   await page.waitForTimeout(1500);
-  await page.getByRole('button', { name: 'Pack', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Đóng gói', exact: true }).first().click();
   await page.waitForTimeout(1500);
   check(
-    (await page.getByRole('button', { name: 'Prepare', exact: true }).count()) >= 1,
+    (await page.getByRole('button', { name: 'Làm xong', exact: true }).count()) >= 1,
     'independent kitchen states persist on Atlas',
   );
 
   console.log('6. reports reflect the Atlas receipt');
   await page.goto(`${BASE}/reports`);
-  await page.getByText('Receipts by method').waitFor();
+  await page.getByText('Khoản thu theo hình thức').waitFor();
   const text = await page.locator('main').innerText();
   check(/\$75\.00/.test(text), 'receipt total visible in reports');
 
@@ -162,7 +161,7 @@ try {
   await page.reload();
   await page.waitForTimeout(1000);
   check(!page.url().includes('/sign-in'), 'session survives full page reload');
-  await page.getByRole('button', { name: 'Lock device' }).first().click();
+  await page.getByRole('button', { name: 'Khóa thiết bị' }).first().click();
   await page.waitForURL(/sign-in/);
   await page.goto(`${BASE}/orders`);
   await page.waitForURL(/sign-in/);

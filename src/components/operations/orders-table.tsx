@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, MapPin, Search } from 'lucide-react';
 
 import { formatCents } from '@/lib/money';
+import { vi } from '@/lib/vi';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 
@@ -42,12 +43,7 @@ function kitchenStatus(row: OrderRow): 'ready' | 'progress' | 'pending' {
   return 'pending';
 }
 
-const paymentLabel: Record<PaymentStatus, string> = {
-  paid: 'Paid',
-  partial: 'Partial',
-  unpaid: 'Unpaid',
-  canceled: 'Canceled',
-};
+const paymentLabel: Record<PaymentStatus, string> = { ...vi.paymentStates };
 
 const paymentTone: Record<PaymentStatus, string> = {
   paid: 'text-success',
@@ -64,8 +60,8 @@ const kitchenTone = {
 
 function itemsSummary(row: OrderRow) {
   const parts: string[] = [];
-  if (row.trays) parts.push(`${row.trays} tray${row.trays > 1 ? 's' : ''}`);
-  if (row.portions) parts.push(`${row.portions} portion${row.portions > 1 ? 's' : ''}`);
+  if (row.trays) parts.push(`${row.trays} khay`);
+  if (row.portions) parts.push(`${row.portions} phần`);
   return parts.join(' · ') || '—';
 }
 
@@ -155,9 +151,7 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
     setFulfillmentFilter('all');
   }
 
-  const emptyMessage = rows.length
-    ? 'No orders match the current filters.'
-    : 'No orders scheduled for this date.';
+  const emptyMessage = rows.length ? vi.orders.emptyFiltered : vi.orders.empty;
 
   return (
     <div>
@@ -171,32 +165,32 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
           <Input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search name, phone, order #"
-            aria-label="Search orders"
+            placeholder={vi.orders.searchPlaceholder}
+            aria-label={vi.common.search}
             className="h-9 pl-8"
           />
         </div>
         <select
           value={paymentFilter}
           onChange={(event) => setPaymentFilter(event.target.value as typeof paymentFilter)}
-          aria-label="Filter by payment status"
+          aria-label={vi.orders.allPayments}
           className={selectClass}
         >
-          <option value="all">All payments</option>
-          <option value="unpaid">Unpaid</option>
-          <option value="partial">Partial</option>
-          <option value="paid">Paid</option>
-          <option value="canceled">Canceled</option>
+          <option value="all">{vi.orders.allPayments}</option>
+          <option value="unpaid">{vi.paymentStates.unpaid}</option>
+          <option value="partial">{vi.paymentStates.partial}</option>
+          <option value="paid">{vi.paymentStates.paid}</option>
+          <option value="canceled">{vi.paymentStates.canceled}</option>
         </select>
         <select
           value={fulfillmentFilter}
           onChange={(event) => setFulfillmentFilter(event.target.value as typeof fulfillmentFilter)}
-          aria-label="Filter by fulfillment"
+          aria-label={vi.orders.allFulfillment}
           className={selectClass}
         >
-          <option value="all">Delivery + pickup</option>
-          <option value="delivery">Delivery</option>
-          <option value="pickup">Pickup</option>
+          <option value="all">{vi.orders.allFulfillment}</option>
+          <option value="delivery">{vi.fulfillment.delivery}</option>
+          <option value="pickup">{vi.fulfillment.pickup}</option>
         </select>
         {filtersActive ? (
           <button
@@ -204,7 +198,7 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
             onClick={resetFilters}
             className="h-9 rounded-md px-2 text-xs font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
-            Reset filters
+            {vi.common.resetFilters}
           </button>
         ) : null}
       </div>
@@ -214,19 +208,19 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border bg-muted/40">
-              {renderSortHeader('Customer', 'customer')}
-              {renderSortHeader('Time', 'time')}
+              {renderSortHeader(vi.orders.columns.customer, 'customer')}
+              {renderSortHeader(vi.orders.columns.window, 'time')}
               <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">
-                Items
+                {vi.orders.columns.items}
               </th>
-              {renderSortHeader('Kitchen', 'kitchen')}
+              {renderSortHeader(vi.orders.columns.kitchen, 'kitchen')}
               <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">
-                Payment
+                {vi.orders.columns.payment}
               </th>
-              {renderSortHeader('Balance', 'balance', 'text-right')}
-              {renderSortHeader('Total', 'total')}
+              {renderSortHeader(vi.orders.columns.balance, 'balance', 'text-right')}
+              {renderSortHeader(vi.orders.columns.total, 'total')}
               <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">
-                Type
+                {vi.orders.columns.fulfillment}
               </th>
             </tr>
           </thead>
@@ -272,7 +266,7 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
                     )}
                   >
                     {row.packedCount}/{row.itemCount}
-                    {kitchen === 'ready' ? ' ready' : ''}
+                    {kitchen === 'ready' ? ` ${vi.delivery.ready.toLowerCase()}` : ''}
                   </td>
                   <td
                     className={cn(
@@ -294,8 +288,8 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
                   <td className="px-3 py-2.5 whitespace-nowrap font-medium tabular-nums">
                     {formatCents(row.totalCents)}
                   </td>
-                  <td className="px-3 py-2.5 whitespace-nowrap text-muted-foreground capitalize">
-                    {row.fulfillment}
+                  <td className="px-3 py-2.5 whitespace-nowrap text-muted-foreground">
+                    {vi.fulfillment[row.fulfillment as 'delivery' | 'pickup']}
                   </td>
                 </tr>
               );
@@ -311,7 +305,7 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
                 onClick={resetFilters}
                 className="mt-2 text-sm font-medium text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
               >
-                Reset filters
+                {vi.common.resetFilters}
               </button>
             ) : null}
           </div>
@@ -361,7 +355,7 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
                     {paymentLabel[payment]}
                     {payment === 'partial' || payment === 'unpaid'
                       ? row.balanceCents > 0
-                        ? ` · ${formatCents(row.balanceCents)} due`
+                        ? ` · còn ${formatCents(row.balanceCents)}`
                         : ''
                       : ''}
                   </span>
@@ -369,16 +363,18 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
                     ·
                   </span>
                   <span className={kitchenTone[kitchen]}>
-                    Kitchen {row.packedCount}/{row.itemCount}
+                    Bếp {row.packedCount}/{row.itemCount}
                   </span>
                   <span aria-hidden className="text-border">
                     ·
                   </span>
-                  <span className="text-muted-foreground capitalize">{row.fulfillment}</span>
+                  <span className="text-muted-foreground">
+                    {vi.fulfillment[row.fulfillment as 'delivery' | 'pickup']}
+                  </span>
                   {row.needsAddress ? (
                     <span className="flex items-center gap-0.5 font-medium text-amber-700">
                       <MapPin className="size-3" aria-hidden />
-                      Address needed
+                      {vi.location.shortWarning}
                     </span>
                   ) : null}
                 </div>
@@ -395,7 +391,7 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
                 onClick={resetFilters}
                 className="mt-2 text-sm font-medium text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
               >
-                Reset filters
+                {vi.common.resetFilters}
               </button>
             ) : null}
           </div>

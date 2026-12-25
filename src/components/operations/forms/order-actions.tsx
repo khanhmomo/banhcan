@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import { TriangleAlert } from 'lucide-react';
 
+import { vi } from '@/lib/vi';
 import { cancelOrderAction, duplicateOrderAction } from '@/server/actions/operations';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -54,7 +55,7 @@ export function OrderActions({
     <div className="grid gap-3">
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" size="sm" disabled={pending} onClick={duplicate}>
-          Duplicate order
+          {vi.orders.duplicate}
         </Button>
         {!cancelOpen ? (
           <Button
@@ -64,7 +65,7 @@ export function OrderActions({
             className="text-destructive hover:bg-destructive/10"
             onClick={() => setCancelOpen(true)}
           >
-            Cancel order
+            {vi.orders.cancelOrder}
           </Button>
         ) : null}
       </div>
@@ -73,8 +74,8 @@ export function OrderActions({
           <Input
             value={reason}
             onChange={(event) => setReason(event.target.value)}
-            placeholder="Cancellation reason (required)"
-            aria-label="Cancellation reason"
+            placeholder={vi.orders.cancelReasonPlaceholder}
+            aria-label={vi.orders.cancelReason}
             className="h-9 text-sm"
           />
           <div className="flex gap-2">
@@ -85,10 +86,10 @@ export function OrderActions({
               disabled={pending || !reason.trim()}
               onClick={cancel}
             >
-              Confirm cancellation
+              {vi.orders.cancelOrder}
             </Button>
             <Button type="button" variant="ghost" size="sm" onClick={() => setCancelOpen(false)}>
-              Keep order
+              {vi.common.back}
             </Button>
           </div>
         </div>

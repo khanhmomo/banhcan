@@ -1,5 +1,6 @@
 'use client';
 
+import { vi } from '@/lib/vi';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import { Plus, X } from 'lucide-react';
@@ -102,7 +103,7 @@ export function LocationForm({
     <div className="grid max-w-xl gap-4">
       <div>
         <label htmlFor="loc-name" className={inputLabel}>
-          Display name
+          {vi.locationsPage.displayName}
         </label>
         <Input
           id="loc-name"
@@ -115,7 +116,7 @@ export function LocationForm({
 
       <div>
         <label htmlFor="loc-alias" className={inputLabel}>
-          Aliases — other names people use for this place
+          {vi.locationsPage.aliases}
         </label>
         <div className="flex gap-2">
           <Input
@@ -128,12 +129,12 @@ export function LocationForm({
                 addAlias();
               }
             }}
-            placeholder="Cho Tan Binh, Chợ TB…"
+            placeholder={vi.locationsPage.aliasPlaceholder}
             className={inputClass}
           />
           <Button type="button" variant="outline" size="sm" className="h-10" onClick={addAlias}>
             <Plus aria-hidden />
-            Add
+            {vi.locationsPage.addAlias}
           </Button>
         </div>
         {aliases.length ? (
@@ -146,7 +147,7 @@ export function LocationForm({
                 {alias}
                 <button
                   type="button"
-                  aria-label={`Remove alias ${alias}`}
+                  aria-label={`${vi.locationsPage.removeAlias} ${alias}`}
                   onClick={() => setAliases(aliases.filter((entry) => entry !== alias))}
                   className="rounded-sm text-muted-foreground outline-none hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring"
                 >
@@ -160,7 +161,7 @@ export function LocationForm({
 
       <div>
         <label htmlFor="loc-original" className={inputLabel}>
-          Address text — as originally entered
+          {vi.locationsPage.originalText}
         </label>
         <Input
           id="loc-original"
@@ -173,7 +174,7 @@ export function LocationForm({
 
       <div>
         <label htmlFor="loc-formatted" className={inputLabel}>
-          Verified formatted address (optional)
+          {vi.locationsPage.formattedAddress}
         </label>
         <Input
           id="loc-formatted"
@@ -186,7 +187,7 @@ export function LocationForm({
 
       <div>
         <label htmlFor="loc-link" className={inputLabel}>
-          Google Maps link (optional)
+          {vi.locationsPage.mapsLink}
         </label>
         <Input
           id="loc-link"
@@ -200,7 +201,7 @@ export function LocationForm({
 
       <div>
         <label htmlFor="loc-verification" className={inputLabel}>
-          Confirmation status
+          {vi.locationsPage.verification}
         </label>
         <select
           id="loc-verification"
@@ -210,20 +211,20 @@ export function LocationForm({
           }
           className="h-10 w-full rounded-md border border-input bg-card px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25"
         >
-          <option value="unverified">Unverified — not routing-ready</option>
-          <option value="manual">Manually confirmed — usable for delivery</option>
+          <option value="unverified">{vi.locationsPage.verificationUnverified}</option>
+          <option value="manual">{vi.locationsPage.verificationManual}</option>
         </select>
       </div>
 
       <div>
         <label htmlFor="loc-instructions" className={inputLabel}>
-          Delivery instructions (optional)
+          {vi.locationsPage.deliveryInstructions}
         </label>
         <Input
           id="loc-instructions"
           value={deliveryInstructions}
           onChange={(event) => setDeliveryInstructions(event.target.value)}
-          placeholder="Gate code, where to leave the order…"
+          placeholder={vi.locationsPage.instructionsPlaceholder}
           className={inputClass}
         />
       </div>
@@ -237,7 +238,11 @@ export function LocationForm({
           onClick={submit}
           className="h-10"
         >
-          {pending ? 'Saving…' : mode === 'create' ? 'Create location' : 'Save changes'}
+          {pending
+            ? vi.common.saving
+            : mode === 'create'
+              ? vi.locationsPage.createLocation
+              : vi.locationsPage.saveChanges}
         </Button>
         <Button
           type="button"
@@ -246,7 +251,7 @@ export function LocationForm({
           disabled={pending}
           onClick={() => router.back()}
         >
-          Cancel
+          {vi.common.cancel}
         </Button>
         {mode === 'edit' && location ? (
           <Button
@@ -256,13 +261,11 @@ export function LocationForm({
             disabled={pending}
             onClick={toggleArchive}
           >
-            {location.archivedAt ? 'Unarchive' : 'Archive'}
+            {location.archivedAt ? vi.locationsPage.unarchive : vi.locationsPage.archive}
           </Button>
         ) : null}
       </div>
-      <p className="text-xs text-muted-foreground">
-        Archiving hides a location from search without affecting any historical orders.
-      </p>
+      <p className="text-xs text-muted-foreground">{vi.locationsPage.archiveNote}</p>
     </div>
   );
 }
