@@ -160,7 +160,6 @@ export function OrderForm({
   }
 
   const [persisted] = useState<PersistedState | null>(loadPersisted);
-  const initialSnapshot = useRef<string>('');
   const bypassDiscardWarning = useRef(false);
 
   const [customerMode, setCustomerMode] = useState<'existing' | 'new'>(
@@ -249,14 +248,8 @@ export function OrderForm({
     });
   }
 
-  useEffect(() => {
-    if (!initialSnapshot.current) {
-      initialSnapshot.current = currentSnapshot();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const dirty = initialSnapshot.current !== '' && currentSnapshot() !== initialSnapshot.current;
+  const [initialSnapshot] = useState(() => currentSnapshot());
+  const dirty = currentSnapshot() !== initialSnapshot;
 
   // Warn before closing/reloading with unsaved changes.
   useEffect(() => {
