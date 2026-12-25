@@ -27,6 +27,22 @@ export const envSchema = z
     AUTH_GOOGLE_ID: z.string().min(1).optional(),
     AUTH_GOOGLE_SECRET: z.string().min(1).optional(),
     ALLOWLISTED_EMAILS: emailList,
+    AUTH_USER_ROLES: z
+      .string()
+      .optional()
+      .refine(
+        (value) =>
+          value === undefined ||
+          value
+            .split(',')
+            .map((entry) => entry.trim())
+            .every((entry) =>
+              /^[^\s@]+@[^\s@]+\.[^\s@]+:(owner|operator|driver)(\+(owner|operator|driver))*$/.test(
+                entry,
+              ),
+            ),
+        'AUTH_USER_ROLES entries must use email:owner+operator+driver, comma-separated',
+      ),
     GOOGLE_MAPS_SERVER_KEY: z.string().min(1).optional(),
     NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY: z.string().min(1).optional(),
   })
