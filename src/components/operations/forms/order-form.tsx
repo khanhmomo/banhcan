@@ -94,9 +94,7 @@ export function OrderForm({
     order?.fulfillment ?? 'delivery',
   );
   const [savedAddressId, setSavedAddressId] = useState('');
-  const [addressMode, setAddressMode] = useState<'saved' | 'new'>(
-    order?.address ? 'new' : 'saved',
-  );
+  const [addressMode, setAddressMode] = useState<'saved' | 'new'>(order?.address ? 'new' : 'saved');
   const [address, setAddress] = useState<AddressDraft>(
     order?.address
       ? { ...order.address }
@@ -126,9 +124,7 @@ export function OrderForm({
 
   const [depositEnabled, setDepositEnabled] = useState(false);
   const [depositAmount, setDepositAmount] = useState('');
-  const [depositMethod, setDepositMethod] = useState<'cash' | 'zelle' | 'venmo' | 'other'>(
-    'cash',
-  );
+  const [depositMethod, setDepositMethod] = useState<'cash' | 'zelle' | 'venmo' | 'other'>('cash');
 
   useEffect(() => {
     if (!search.trim()) return;
@@ -160,9 +156,7 @@ export function OrderForm({
   }
 
   function updateItem(key: string, patch: Partial<ItemDraft>) {
-    setItems((current) =>
-      current.map((item) => (item.key === key ? { ...item, ...patch } : item)),
-    );
+    setItems((current) => current.map((item) => (item.key === key ? { ...item, ...patch } : item)));
   }
 
   function selectCustomer(next: CustomerDto) {
@@ -480,9 +474,7 @@ export function OrderForm({
                         City
                         <Input
                           value={address.city}
-                          onChange={(event) =>
-                            setAddress({ ...address, city: event.target.value })
-                          }
+                          onChange={(event) => setAddress({ ...address, city: event.target.value })}
                           className={inputClass}
                         />
                       </label>
@@ -511,9 +503,7 @@ export function OrderForm({
                         Unit
                         <Input
                           value={address.unit}
-                          onChange={(event) =>
-                            setAddress({ ...address, unit: event.target.value })
-                          }
+                          onChange={(event) => setAddress({ ...address, unit: event.target.value })}
                           className={inputClass}
                         />
                       </label>

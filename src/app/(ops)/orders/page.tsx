@@ -64,7 +64,11 @@ export default async function OrdersPage({
         description={`Orders scheduled for ${date}. Payment status is independent of kitchen and delivery progress.`}
       />
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <MetricCard label="Orders" value={active.length} detail={`${rows.length - active.length} canceled`} />
+        <MetricCard
+          label="Orders"
+          value={active.length}
+          detail={`${rows.length - active.length} canceled`}
+        />
         <MetricCard label="Booked sales" value={formatCents(bookedCents)} />
         <MetricCard
           label="Outstanding"
@@ -75,7 +79,10 @@ export default async function OrdersPage({
       </div>
 
       {canWrite ? (
-        <Button asChild className="mb-5 h-14 w-full rounded-2xl text-base font-black sm:w-auto sm:px-8">
+        <Button
+          asChild
+          className="mb-5 h-14 w-full rounded-2xl text-base font-black sm:w-auto sm:px-8"
+        >
           <Link href={`/orders/new?date=${date}`}>
             <Plus className="size-5" aria-hidden />
             New order

@@ -29,7 +29,9 @@ export async function dailyReport(businessDate: string) {
 
   const startUtc = chicagoLocalToUtc(businessDate, '00:00');
   const endUtc = chicagoLocalToUtc(addDays(businessDate, 1), '00:00');
-  const events = await (await getDb())
+  const events = await (
+    await getDb()
+  )
     .collection<PaymentEventDocument>('paymentEvents')
     .find({ receivedAt: { $gte: startUtc, $lt: endUtc } })
     .sort({ receivedAt: 1 })

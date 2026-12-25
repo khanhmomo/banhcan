@@ -1,11 +1,4 @@
-import {
-  BarChart3,
-  ChefHat,
-  ClipboardList,
-  Truck,
-  Users,
-  type LucideIcon,
-} from 'lucide-react';
+import { BarChart3, ChefHat, ClipboardList, Truck, Users, type LucideIcon } from 'lucide-react';
 
 export type OperationsNavItem = {
   href: '/orders' | '/customers' | '/kitchen' | '/delivery' | '/reports';

@@ -79,9 +79,7 @@ export default async function CustomersPage({
               <CardContent className="flex flex-wrap items-center gap-x-5 gap-y-1 p-4 sm:p-5">
                 <div className="min-w-0 flex-1 basis-48">
                   <p className="truncate text-base font-black">{customer.displayName}</p>
-                  <p className="text-sm text-muted-foreground">
-                    {formatPhone(customer.phoneE164)}
-                  </p>
+                  <p className="text-sm text-muted-foreground">{formatPhone(customer.phoneE164)}</p>
                 </div>
                 <p className="text-sm font-semibold text-muted-foreground">
                   {customer.savedAddresses.length} saved{' '}

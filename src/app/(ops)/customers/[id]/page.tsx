@@ -18,11 +18,7 @@ import { orderTotalCents } from '@/server/services/payments';
 export const metadata: Metadata = { title: 'Customer detail' };
 export const dynamic = 'force-dynamic';
 
-export default async function CustomerDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
+export default async function CustomerDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const actor = await requireActor(['owner', 'operator', 'driver']);
   const { id } = await params;
   let customer;
@@ -95,8 +91,8 @@ export default async function CustomerDetailPage({
                     {order.orderNumber} · {order.businessDate}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {order.items.length}{' '}
-                    {order.items.length === 1 ? 'portion' : 'portions'} · {order.fulfillment}
+                    {order.items.length} {order.items.length === 1 ? 'portion' : 'portions'} ·{' '}
+                    {order.fulfillment}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">

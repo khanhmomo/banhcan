@@ -7,12 +7,7 @@ import { requireActor } from '@/server/auth/session';
 import { createCustomer, updateCustomer } from '@/server/services/customers';
 import { ServiceError } from '@/server/services/errors';
 import { setKitchenUnitState } from '@/server/services/kitchen';
-import {
-  cancelOrder,
-  createOrder,
-  duplicateOrder,
-  updateOrder,
-} from '@/server/services/orders';
+import { cancelOrder, createOrder, duplicateOrder, updateOrder } from '@/server/services/orders';
 import { recordPayment, recordRefund } from '@/server/services/payments';
 
 export type ActionResult = { ok: true; id?: string } | { ok: false; error: string };
@@ -20,9 +15,7 @@ export type ActionResult = { ok: true; id?: string } | { ok: false; error: strin
 function toErrorResult(error: unknown): ActionResult {
   if (error instanceof ServiceError || error instanceof ZodError) {
     const message =
-      error instanceof ZodError
-        ? (error.issues[0]?.message ?? 'Invalid input')
-        : error.message;
+      error instanceof ZodError ? (error.issues[0]?.message ?? 'Invalid input') : error.message;
     return { ok: false, error: message };
   }
   if (error instanceof Error && error.message.includes('MongoDB is not configured')) {

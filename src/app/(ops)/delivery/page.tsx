@@ -79,9 +79,7 @@ export default async function DeliveryPage({
               <Card className="transition-colors hover:border-primary/40">
                 <CardContent className="grid gap-2 p-4 sm:p-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-base font-black">
-                      {row.order.customerSnapshot.displayName}
-                    </p>
+                    <p className="text-base font-black">{row.order.customerSnapshot.displayName}</p>
                     <div className="flex items-center gap-2">
                       <Badge variant={packed ? 'success' : 'warning'}>
                         {packed ? 'Ready' : 'Preparing'}
@@ -96,8 +94,9 @@ export default async function DeliveryPage({
                   {row.order.addressSnapshot ? (
                     <p className="text-sm font-semibold">
                       {row.order.addressSnapshot.line1}
-                      {row.order.addressSnapshot.unit ? ` ${row.order.addressSnapshot.unit}` : ''},{' '}
-                      {row.order.addressSnapshot.city}, {row.order.addressSnapshot.state}{' '}
+                      {row.order.addressSnapshot.unit
+                        ? ` ${row.order.addressSnapshot.unit}`
+                        : ''}, {row.order.addressSnapshot.city}, {row.order.addressSnapshot.state}{' '}
                       {row.order.addressSnapshot.postalCode}
                     </p>
                   ) : null}
@@ -113,10 +112,7 @@ export default async function DeliveryPage({
                     </p>
                   ) : null}
                   <p className="text-xs font-bold text-muted-foreground">
-                    Handoff:{' '}
-                    {row.order.items
-                      .map((item) => `${item.productName}`)
-                      .join(' · ')}
+                    Handoff: {row.order.items.map((item) => `${item.productName}`).join(' · ')}
                   </p>
                 </CardContent>
               </Card>

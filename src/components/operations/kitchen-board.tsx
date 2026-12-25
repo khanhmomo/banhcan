@@ -82,9 +82,7 @@ export function KitchenBoard({ units }: { units: KitchenUnit[] }) {
                   </Badge>
                 </div>
               </CardTitle>
-              <p className="text-xs text-muted-foreground">
-                {formatPhone(first.customerPhone)}
-              </p>
+              <p className="text-xs text-muted-foreground">{formatPhone(first.customerPhone)}</p>
             </CardHeader>
             <CardContent className="grid gap-3">
               {orderUnits.map((unit) => {

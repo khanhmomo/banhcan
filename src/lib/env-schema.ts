@@ -43,6 +43,7 @@ export const envSchema = z
             ),
         'AUTH_USER_ROLES entries must use email:owner+operator+driver, comma-separated',
       ),
+    AUTH_TEST_MODE: z.string().min(3).optional(),
     GOOGLE_MAPS_SERVER_KEY: z.string().min(1).optional(),
     NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY: z.string().min(1).optional(),
   })

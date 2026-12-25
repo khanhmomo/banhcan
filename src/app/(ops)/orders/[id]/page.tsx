@@ -16,11 +16,7 @@ import { requireActor } from '@/server/auth/session';
 import { paymentDto } from '@/server/dto';
 import { ServiceError } from '@/server/services/errors';
 import { getOrder } from '@/server/services/orders';
-import {
-  listPaymentsForOrder,
-  netPaymentCents,
-  orderTotalCents,
-} from '@/server/services/payments';
+import { listPaymentsForOrder, netPaymentCents, orderTotalCents } from '@/server/services/payments';
 
 export const metadata: Metadata = { title: 'Order detail' };
 export const dynamic = 'force-dynamic';
@@ -87,9 +83,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           </CardHeader>
           <CardContent className="grid gap-2 text-sm">
             <p className="text-base font-black">{order.customerSnapshot.displayName}</p>
-            <p className="text-muted-foreground">
-              {formatPhone(order.customerSnapshot.phoneE164)}
-            </p>
+            <p className="text-muted-foreground">{formatPhone(order.customerSnapshot.phoneE164)}</p>
             {order.addressSnapshot ? (
               <p className="font-semibold">
                 {order.addressSnapshot.line1}
@@ -177,7 +171,11 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
         </Card>
 
         {canWrite ? (
-          <OrderActions orderId={order._id.toString()} version={order.version} state={order.state} />
+          <OrderActions
+            orderId={order._id.toString()}
+            version={order.version}
+            state={order.state}
+          />
         ) : null}
         <p className="text-xs text-muted-foreground">
           Created {formatTime(order.createdAt.toISOString())} · v{order.version}

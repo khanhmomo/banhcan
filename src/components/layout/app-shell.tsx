@@ -207,7 +207,10 @@ export function AppShell({
             </div>
             <ConfigurationWarning status={integrationStatus} />
           </header>
-          <main id="main-content" className="min-w-0 flex-1 px-4 pt-5 pb-28 sm:px-6 lg:px-8 lg:pb-10">
+          <main
+            id="main-content"
+            className="min-w-0 flex-1 px-4 pt-5 pb-28 sm:px-6 lg:px-8 lg:pb-10"
+          >
             {children}
           </main>
         </div>
