@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useRef, useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import { TriangleAlert } from 'lucide-react';
 
 import { formatCents } from '@/lib/money';
@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { vi } from '@/lib/vi';
+import { clearUnsavedWork, registerUnsavedWork } from '@/lib/unsaved-work';
 
 const selectClass =
   'h-9 w-full rounded-md border border-input bg-card px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25';
@@ -48,6 +49,14 @@ export function PaymentPanel({
   const [refundReason, setRefundReason] = useState('');
   const receiptKey = useRef(crypto.randomUUID());
   const refundKey = useRef(crypto.randomUUID());
+
+  // Expose in-progress payment entry or mutations to the PWA update lifecycle.
+  const paymentWork = pending || amount !== '' || refundTarget !== null;
+  useEffect(() => {
+    if (!paymentWork) return;
+    registerUnsavedWork('paymentPanel', vi.pwa.unsavedPayment);
+    return () => clearUnsavedWork('paymentPanel');
+  }, [paymentWork]);
 
   const balance = totalCents - paidCents;
   const refundedAgainst = new Map<string, number>();

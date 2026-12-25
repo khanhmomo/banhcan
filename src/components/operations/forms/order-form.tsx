@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 
 import { formatCents } from '@/lib/money';
+import { clearUnsavedWork, registerUnsavedWork } from '@/lib/unsaved-work';
 import { formatPhone, PROTEIN_LABELS } from '@/lib/labels';
 import { vi } from '@/lib/vi';
 import { cn } from '@/lib/utils';
@@ -229,6 +230,15 @@ export function OrderForm({
 
   const [initialSnapshot] = useState(() => currentSnapshot());
   const dirty = currentSnapshot() !== initialSnapshot;
+
+  // Expose unsaved or in-flight work to the PWA update lifecycle so an
+  // application update can never silently destroy it.
+  const unsavedLabel = vi.pwa.unsavedOrderForm;
+  useEffect(() => {
+    if (!dirty && !pending) return;
+    registerUnsavedWork(storageKey, unsavedLabel);
+    return () => clearUnsavedWork(storageKey);
+  }, [dirty, pending, storageKey, unsavedLabel]);
 
   // Warn before closing/reloading with unsaved changes.
   useEffect(() => {

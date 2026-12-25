@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 
 import { vi } from '@/lib/vi';
+import { useUnsavedWork } from '@/lib/unsaved-work';
 import { resolveOrderLocationAction } from '@/server/actions/operations';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -29,6 +30,11 @@ export function ResolveLocationPanel({
   const [confirmManual, setConfirmManual] = useState(false);
   const [saveAs, setSaveAs] = useState('');
   const [error, setError] = useState('');
+  useUnsavedWork(
+    'resolveLocation',
+    pending || text !== currentText || saveAs !== '',
+    vi.pwa.unsavedResolution,
+  );
 
   function submit() {
     setError('');

@@ -1,6 +1,7 @@
 'use client';
 
 import { vi } from '@/lib/vi';
+import { useUnsavedWork } from '@/lib/unsaved-work';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import { Plus, X } from 'lucide-react';
@@ -28,6 +29,11 @@ export function LocationForm({
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState('');
   const [displayName, setDisplayName] = useState(location?.displayName ?? '');
+  useUnsavedWork(
+    'locationForm',
+    pending || displayName !== (location?.displayName ?? ''),
+    vi.pwa.unsavedLocationForm,
+  );
   const [aliases, setAliases] = useState<string[]>(location?.aliases ?? []);
   const [aliasDraft, setAliasDraft] = useState('');
   const [originalText, setOriginalText] = useState(location?.originalText ?? '');

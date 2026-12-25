@@ -5,6 +5,7 @@ import { useState, useTransition } from 'react';
 import { TriangleAlert } from 'lucide-react';
 
 import { vi } from '@/lib/vi';
+import { useUnsavedWork } from '@/lib/unsaved-work';
 import { createCustomerAction, updateCustomerAction } from '@/server/actions/operations';
 import type { CustomerDto } from '@/server/dto';
 import { Button } from '@/components/ui/button';
@@ -18,6 +19,13 @@ export function CustomerForm({ customer }: { customer?: CustomerDto }) {
   const [error, setError] = useState('');
   const [displayName, setDisplayName] = useState(customer?.displayName ?? '');
   const [phone, setPhone] = useState(customer?.phoneE164 ?? '');
+  useUnsavedWork(
+    'customerForm',
+    pending ||
+      displayName !== (customer?.displayName ?? '') ||
+      phone !== (customer?.phoneE164 ?? ''),
+    vi.pwa.unsavedCustomerForm,
+  );
 
   function submit() {
     setError('');
