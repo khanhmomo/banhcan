@@ -1,0 +1,34 @@
+import type { Metadata } from 'next';
+
+import { PageHeader } from '@/components/operations/page-header';
+import { InstallPanel } from '@/components/pwa/install-panel';
+import { vi } from '@/lib/vi';
+import { requireSession } from '@/server/session';
+
+export const metadata: Metadata = { title: vi.pwa.settingsTitle };
+export const dynamic = 'force-dynamic';
+
+export default async function SettingsPage() {
+  await requireSession();
+  return (
+    <div>
+      <PageHeader title={vi.pwa.settingsTitle} />
+      <div className="grid max-w-xl gap-4">
+        <InstallPanel />
+        <section className="rounded-lg border border-border bg-card">
+          <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
+            {vi.pwa.aboutTitle}
+          </h2>
+          <div className="flex items-center gap-3 px-4 py-3">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/icons/logo-96.png" alt="" className="size-12 rounded-full" />
+            <div>
+              <p className="text-sm font-medium text-foreground">{vi.common.appName}</p>
+              <p className="text-xs text-muted-foreground">{vi.pwa.aboutBody}</p>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}

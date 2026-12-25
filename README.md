@@ -1,4 +1,4 @@
-# Bánh Căn Ops
+# Bánh căn Cô My
 
 Internal order, kitchen and delivery workflow for a family bánh căn business in Houston. USD, integer cents, America/Chicago business dates. This repository is independent from SGTool.
 

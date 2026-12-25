@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Lock, TriangleAlert } from 'lucide-react';
+import { Lock, Settings, TriangleAlert } from 'lucide-react';
 
 import { operationsNavItems } from '@/config/navigation';
 import { vi } from '@/lib/vi';
@@ -27,16 +27,15 @@ function Wordmark({ compact = false }: { compact?: boolean }) {
       href="/orders"
       className="flex items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-primary text-[11px] font-bold text-primary-foreground">
-        BC
-      </span>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/icons/logo-96.png" alt="" className="size-6 shrink-0 rounded-full" />
       <span
         className={cn(
           'truncate font-semibold tracking-tight text-foreground',
           compact ? 'text-[15px]' : 'text-base',
         )}
       >
-        Bánh Căn Ops
+        {vi.common.appName}
       </span>
     </Link>
   );
@@ -71,6 +70,18 @@ function LockButton({ full = false }: { full?: boolean }) {
         {full ? vi.common.lockDevice : null}
       </button>
     </form>
+  );
+}
+
+function SettingsLink() {
+  return (
+    <Link
+      href="/settings"
+      aria-label={vi.pwa.settingsTitle}
+      className="flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <Settings className="size-3.5" aria-hidden />
+    </Link>
   );
 }
 
@@ -133,7 +144,12 @@ export function AppShell({
             <p className="mb-2 truncate px-1 text-xs text-muted-foreground" title={deviceLabel}>
               {deviceLabel}
             </p>
-            <LockButton full />
+            <div className="flex items-center gap-1">
+              <div className="flex-1">
+                <LockButton full />
+              </div>
+              <SettingsLink />
+            </div>
           </div>
         </aside>
 
@@ -142,7 +158,10 @@ export function AppShell({
           <header className="sticky top-0 z-30 border-b border-border bg-card lg:hidden">
             <div className="flex h-12 items-center justify-between px-4 pt-[env(safe-area-inset-top)]">
               <Wordmark compact />
-              <LockButton />
+              <div className="flex items-center gap-1">
+                <SettingsLink />
+                <LockButton />
+              </div>
             </div>
           </header>
           <div className="lg:hidden">

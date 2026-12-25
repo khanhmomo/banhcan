@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from 'next';
 import { Inter } from 'next/font/google';
 
+import { PwaManager } from '@/components/pwa/pwa-manager';
+
 import './globals.css';
 
 const inter = Inter({
@@ -10,12 +12,29 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
+  applicationName: 'Bánh căn Cô My',
   title: {
-    default: 'Bánh Căn Ops',
-    template: '%s | Bánh Căn Ops',
+    default: 'Bánh căn Cô My',
+    template: '%s | Bánh căn Cô My',
   },
   description: 'Quản lý đơn hàng, bếp và giao hàng cho tiệm bánh căn gia đình.',
   robots: { index: false, follow: false },
+  icons: {
+    icon: [
+      { url: '/icons/icon-32.png', sizes: '32x32', type: 'image/png' },
+      { url: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+    ],
+    apple: [{ url: '/icons/icon-180.png', sizes: '180x180', type: 'image/png' }],
+  },
+  appleWebApp: {
+    capable: true,
+    title: 'Bánh căn Cô My',
+    statusBarStyle: 'default',
+  },
+  other: {
+    'apple-mobile-web-app-capable': 'yes',
+    'apple-mobile-web-app-status-bar-style': 'default',
+  },
 };
 
 export const viewport: Viewport = {
@@ -23,6 +42,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: 'cover',
   themeColor: '#f5f5f4',
+  interactiveWidget: 'resizes-content',
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
@@ -30,6 +50,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="vi" className={inter.variable}>
       <body style={{ fontFamily: 'var(--font-inter), ui-sans-serif, system-ui, sans-serif' }}>
         {children}
+        <PwaManager />
       </body>
     </html>
   );

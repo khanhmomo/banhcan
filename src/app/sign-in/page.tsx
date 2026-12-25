@@ -19,10 +19,11 @@ export default async function SignInPage() {
     <main className="flex min-h-dvh items-center justify-center bg-background px-5 py-10">
       <div className="w-full max-w-sm">
         <div className="mb-8 flex items-center gap-2.5">
-          <span className="flex size-7 items-center justify-center rounded-md bg-primary text-xs font-bold text-primary-foreground">
-            BC
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/icons/logo-96.png" alt="" className="size-9 rounded-full" />
+          <span className="text-lg font-semibold tracking-tight text-foreground">
+            Bánh căn Cô My
           </span>
-          <span className="text-lg font-semibold tracking-tight text-foreground">Bánh Căn Ops</span>
         </div>
         {configured ? (
           <>

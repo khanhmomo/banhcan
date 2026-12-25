@@ -25,7 +25,7 @@ export const vi = {
     },
   },
   common: {
-    appName: 'Bánh Căn Ops',
+    appName: 'Bánh căn Cô My',
     lockDevice: 'Khóa thiết bị',
     save: 'Lưu',
     saving: 'Đang lưu…',
@@ -67,7 +67,7 @@ export const vi = {
     businessDate: 'Ngày',
   },
   auth: {
-    title: 'Bánh Căn Ops',
+    title: 'Bánh căn Cô My',
     subtitle: 'Nhập mật mã dùng chung của gia đình để mở khóa thiết bị này.',
     passcode: 'Mật mã',
     passcodePlaceholder: 'Nhập mật mã',
@@ -478,6 +478,29 @@ export const vi = {
     upcoming: 'Quản lý chuyến giao hàng sẽ có trong phiên bản sau.',
     start: 'Bắt đầu chuyến giao',
     end: 'Kết thúc chuyến giao',
+  },
+  pwa: {
+    offline: 'Không có kết nối Internet. Vui lòng kiểm tra mạng và thử lại.',
+    offlineTitle: 'Mất kết nối',
+    tryAgain: 'Thử lại',
+    updateAvailable: 'Đã có phiên bản mới.',
+    updateAction: 'Cập nhật',
+    updateLater: 'Để sau',
+    installTitle: 'Cài đặt ứng dụng',
+    installSubtitle: 'Cài đặt Bánh căn Cô My lên thiết bị để mở nhanh như một ứng dụng.',
+    installAction: 'Cài đặt ứng dụng',
+    installed: 'Ứng dụng đã được cài đặt trên thiết bị này.',
+    iosSteps: [
+      'Mở ứng dụng bằng Safari.',
+      'Nhấn nút Chia sẻ.',
+      'Chọn Thêm vào màn hình chính.',
+      'Nhấn Thêm.',
+    ],
+    androidHint: 'Dùng Chrome trên Android để cài đặt trực tiếp.',
+    settingsTitle: 'Cài đặt',
+    versionLabel: 'Phiên bản',
+    aboutTitle: 'Về ứng dụng',
+    aboutBody: 'Ứng dụng quản lý đơn hàng, bếp và giao hàng của Bánh căn Cô My.',
   },
 } as const;
 

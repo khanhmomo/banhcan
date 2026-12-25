@@ -1,4 +1,4 @@
-# Bánh Căn Ops — Product requirements
+# Bánh căn Cô My — Product requirements
 
 Version 0.1 · proposed defaults for owner confirmation · USD · America/Chicago
 

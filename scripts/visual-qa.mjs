@@ -133,6 +133,8 @@ try {
   await shoot(mobile, '/kitchen', 'ui-mobile-kitchen.png', { fullPage: false });
   await shoot(mobile, '/delivery', 'ui-mobile-delivery.png', { fullPage: false });
   await shoot(mobile, '/reports', 'ui-mobile-reports.png', { fullPage: false });
+  await shoot(mobile, '/settings', 'ui-mobile-settings.png', { fullPage: false });
+  await shoot(desktop, '/settings', 'ui-desktop-settings.png');
 
   // Obstruction check: scroll to the end of the orders list and verify the last
   // row is fully visible above the fixed bottom navigation.
