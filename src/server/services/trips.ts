@@ -359,7 +359,9 @@ export async function planTrip(actor: Session, rawInput: unknown): Promise<TripP
         key: order._id.toString(),
         point: toPoint(order.locationSnapshot!),
       })),
-      departureTime: new Date(),
+      // Traffic-aware routing requires a future departure time — a few
+      // minutes of loading-the-car buffer is both valid and realistic.
+      departureTime: new Date(Date.now() + 5 * 60 * 1000),
       respectOrder: Boolean(input.manualOrder),
     });
   } catch (error) {
@@ -375,7 +377,7 @@ export async function planTrip(actor: Session, rawInput: unknown): Promise<TripP
         key: order._id.toString(),
         point: toPoint(order.locationSnapshot!),
       })),
-      departureTime: new Date(),
+      departureTime: new Date(Date.now() + 5 * 60 * 1000),
       respectOrder: true,
     });
     result.warnings = [
@@ -1004,7 +1006,7 @@ export async function reoptimizeTrip(actor: Session, rawInput: unknown) {
           address: stop.formattedAddress ?? stop.addressText,
         },
       })),
-      departureTime: new Date(),
+      departureTime: new Date(Date.now() + 5 * 60 * 1000),
     });
   } catch (error) {
     console.error(`Reoptimization failed for trip ${trip._id}:`, error);

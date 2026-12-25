@@ -8,9 +8,11 @@ just without optimization, distances, or the interactive map.
 
 1. Go to https://console.cloud.google.com/ and create (or select) a project, e.g. `banhcan-ops`.
 2. Enable billing on the project (required even though usage will almost certainly stay inside the free tier).
-3. Under **APIs & Services → Library**, enable:
+3. Under **APIs & Services → Library**, enable all three:
    - **Routes API** — server-side route optimization (`computeRoutes`).
    - **Maps JavaScript API** — the interactive preview map in the browser.
+   - **Geocoding API** — verifies street addresses so they become routing-ready.
+     Direct link: https://console.cloud.google.com/apis/library/geocoding-backend.googleapis.com
 4. Under **APIs & Services → Credentials**, create **two** API keys:
    - `banhcan-server` — used only by the backend.
    - `banhcan-browser` — used only by the preview map in the browser.
@@ -19,7 +21,7 @@ just without optimization, distances, or the interactive map.
 
 **Server key** (`banhcan-server`):
 - Application restrictions: **None** (Vercel/serverless IPs are dynamic), or IP-restrict if you have a fixed egress IP.
-- API restrictions: **Restrict key** → select only **Routes API**.
+- API restrictions: **Restrict key** → select **Routes API** and **Geocoding API**.
 
 **Browser key** (`banhcan-browser`):
 - Application restrictions: **HTTP referrers** → add:
