@@ -1,11 +1,11 @@
 import { ObjectId, type ClientSession, type Db } from 'mongodb';
 
-import type { Actor } from '@/server/auth/session';
+import type { Session } from '@/server/session';
 import type { AuditEventDocument } from '@/server/db/types';
 
 export async function writeAudit(
   db: Db,
-  actor: Actor,
+  actor: Session,
   entry: {
     action: string;
     entityType: AuditEventDocument['entityType'];
@@ -18,7 +18,7 @@ export async function writeAudit(
   await db.collection<AuditEventDocument>('auditEvents').insertOne(
     {
       _id: new ObjectId(),
-      actorId: actor.id,
+      actor: actor.device,
       action: entry.action,
       entityType: entry.entityType,
       entityId: entry.entityId,

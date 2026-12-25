@@ -2,7 +2,7 @@ import 'server-only';
 
 import { ObjectId, type ClientSession, type Db } from 'mongodb';
 
-import { assertActorRole, type Actor } from '@/server/auth/session';
+import type { Session } from '@/server/session';
 import { getDb, getMongoClientPromise } from '@/server/db/mongo';
 import type {
   AddressSnapshot,
@@ -174,7 +174,7 @@ async function insertDepositInTransaction({
 }: {
   db: Db;
   session: ClientSession;
-  actor: Actor;
+  actor: Session;
   order: OrderDocument;
   deposit: NonNullable<ReturnType<typeof orderInputSchema.parse>['deposit']>;
 }) {
@@ -188,7 +188,7 @@ async function insertDepositInTransaction({
     cents: deposit.amountCents,
     method: deposit.method,
     receivedAt: deposit.receivedAt ? new Date(deposit.receivedAt) : now,
-    recordedBy: actor.id,
+    recordedBy: actor.device,
     note: deposit.note,
     createdAt: now,
   };
@@ -199,7 +199,7 @@ async function insertDepositInTransaction({
     .collection<OrderDocument>('orders')
     .updateOne(
       { _id: order._id },
-      { $inc: { paymentLedgerVersion: 1 }, $set: { updatedAt: now, updatedBy: actor.id } },
+      { $inc: { paymentLedgerVersion: 1 }, $set: { updatedAt: now, updatedBy: actor.device } },
       { session },
     );
   await writeAudit(
@@ -215,8 +215,7 @@ async function insertDepositInTransaction({
   );
 }
 
-export async function createOrder(actor: Actor, rawInput: unknown) {
-  assertActorRole(actor, ['owner', 'operator']);
+export async function createOrder(actor: Session, rawInput: unknown) {
   const input = orderInputSchema.parse(rawInput);
   const client = await getMongoClientPromise();
   const db = await getDb();
@@ -242,9 +241,9 @@ export async function createOrder(actor: Actor, rawInput: unknown) {
         version: 1,
         paymentLedgerVersion: 0,
         createdAt: now,
-        createdBy: actor.id,
+        createdBy: actor.device,
         updatedAt: now,
-        updatedBy: actor.id,
+        updatedBy: actor.device,
       };
       const inserted = await ordersCollection(db).insertOne(order as OrderDocument, { session });
       createdId = inserted.insertedId;
@@ -277,8 +276,7 @@ export async function createOrder(actor: Actor, rawInput: unknown) {
   return createdId.toString();
 }
 
-export async function updateOrder(actor: Actor, orderIdInput: unknown, rawInput: unknown) {
-  assertActorRole(actor, ['owner', 'operator']);
+export async function updateOrder(actor: Session, orderIdInput: unknown, rawInput: unknown) {
   const orderId = objectIdSchema.parse(orderIdInput);
   const input = updateOrderInputSchema.parse(rawInput);
   const db = await getDb();
@@ -296,7 +294,7 @@ export async function updateOrder(actor: Actor, orderIdInput: unknown, rawInput:
   const now = new Date();
   const result = await ordersCollection(db).updateOne(
     { _id: existing._id, version: input.expectedVersion, state: 'open' },
-    { $set: { ...fields, updatedAt: now, updatedBy: actor.id }, $inc: { version: 1 } },
+    { $set: { ...fields, updatedAt: now, updatedBy: actor.device }, $inc: { version: 1 } },
   );
   if (result.matchedCount === 0)
     throw conflict('Order was changed by someone else. Refresh before saving.');
@@ -309,11 +307,10 @@ export async function updateOrder(actor: Actor, orderIdInput: unknown, rawInput:
 }
 
 export async function cancelOrder(
-  actor: Actor,
+  actor: Session,
   orderIdInput: unknown,
   input: { expectedVersion: number; reason: string },
 ) {
-  assertActorRole(actor, ['owner', 'operator']);
   const orderId = objectIdSchema.parse(orderIdInput);
   if (!input.reason?.trim())
     throw new ServiceError('Cancellation reason is required', 'validation');
@@ -327,7 +324,7 @@ export async function cancelOrder(
         canceledAt: now,
         cancellationReason: input.reason.trim(),
         updatedAt: now,
-        updatedBy: actor.id,
+        updatedBy: actor.device,
       },
       $inc: { version: 1 },
     },
@@ -342,8 +339,7 @@ export async function cancelOrder(
   });
 }
 
-export async function duplicateOrder(actor: Actor, orderIdInput: unknown, targetDate?: string) {
-  assertActorRole(actor, ['owner', 'operator']);
+export async function duplicateOrder(actor: Session, orderIdInput: unknown, targetDate?: string) {
   const orderId = objectIdSchema.parse(orderIdInput);
   const existing = await getOrder(orderId);
   const input = {

@@ -2,7 +2,7 @@ import 'server-only';
 
 import { ObjectId } from 'mongodb';
 
-import { assertActorRole, type Actor } from '@/server/auth/session';
+import type { Session } from '@/server/session';
 import { getDb } from '@/server/db/mongo';
 import type { KitchenState, OrderDocument } from '@/server/db/types';
 import { writeAudit } from '@/server/services/audit';
@@ -16,12 +16,11 @@ function rank(state: KitchenState) {
 }
 
 export async function setKitchenUnitState(
-  actor: Actor,
+  actor: Session,
   orderIdInput: unknown,
   itemIdInput: unknown,
   targetInput: unknown,
 ) {
-  assertActorRole(actor, ['owner', 'operator']);
   const orderId = objectIdSchema.parse(orderIdInput);
   const itemId = typeof itemIdInput === 'string' ? itemIdInput : '';
   const target = targetInput as KitchenState;
@@ -44,16 +43,16 @@ export async function setKitchenUnitState(
     const updated = { ...item, kitchenState: target };
     if (rank(target) >= rank('prepared')) {
       updated.preparedAt = item.preparedAt ?? now;
-      updated.preparedBy = item.preparedBy ?? actor.id;
+      updated.preparedBy = item.preparedBy ?? actor.device;
     } else {
       delete updated.preparedAt;
       delete updated.preparedBy;
     }
     if (rank(target) >= rank('packed')) {
       updated.packedAt = item.packedAt ?? now;
-      updated.packedBy = item.packedBy ?? actor.id;
+      updated.packedBy = item.packedBy ?? actor.device;
       updated.preparedAt = updated.preparedAt ?? now;
-      updated.preparedBy = updated.preparedBy ?? actor.id;
+      updated.preparedBy = updated.preparedBy ?? actor.device;
     } else {
       delete updated.packedAt;
       delete updated.packedBy;
@@ -64,7 +63,7 @@ export async function setKitchenUnitState(
     );
     const result = await orders.updateOne(
       { _id: order._id, version: order.version },
-      { $set: { items, updatedAt: now, updatedBy: actor.id }, $inc: { version: 1 } },
+      { $set: { items, updatedAt: now, updatedBy: actor.device }, $inc: { version: 1 } },
     );
     if (result.matchedCount === 0) continue;
     await writeAudit(db, actor, {

@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatCents } from '@/lib/money';
 import { formatPhone, STATE_LABELS } from '@/lib/labels';
-import { requireActor } from '@/server/auth/session';
+import { requireSession } from '@/server/session';
 import { getCustomer } from '@/server/services/customers';
 import { ServiceError } from '@/server/services/errors';
 import { listCustomerOrders } from '@/server/services/orders';
@@ -19,7 +19,7 @@ export const metadata: Metadata = { title: 'Customer detail' };
 export const dynamic = 'force-dynamic';
 
 export default async function CustomerDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const actor = await requireActor(['owner', 'operator', 'driver']);
+  await requireSession();
   const { id } = await params;
   let customer;
   try {
@@ -29,7 +29,6 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
     throw error;
   }
   const orders = await listCustomerOrders(id);
-  const canWrite = actor.roles.some((role) => role === 'owner' || role === 'operator');
 
   return (
     <div className="grid gap-5">
@@ -40,14 +39,12 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
           description={formatPhone(customer.phoneE164)}
           className="mb-0"
         />
-        {canWrite ? (
-          <Button asChild variant="outline" className="h-11 rounded-xl font-bold">
-            <Link href={`/customers/${id}/edit`}>
-              <Pencil className="size-4" aria-hidden />
-              Edit
-            </Link>
-          </Button>
-        ) : null}
+        <Button asChild variant="outline" className="h-11 rounded-xl font-bold">
+          <Link href={`/customers/${id}/edit`}>
+            <Pencil className="size-4" aria-hidden />
+            Edit
+          </Link>
+        </Button>
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2 lg:items-start">

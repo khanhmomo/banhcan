@@ -11,7 +11,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { getServerEnv } from '@/lib/env';
 import { formatCents } from '@/lib/money';
 import { formatPhone, STATE_LABELS } from '@/lib/labels';
-import { requireActor } from '@/server/auth/session';
+import { requireSession } from '@/server/session';
 import { resolveBusinessDateParam } from '@/server/business-date';
 import { listOrdersWithPayments } from '@/server/services/orders';
 
@@ -30,7 +30,7 @@ export default async function OrdersPage({
 }: {
   searchParams: Promise<{ date?: string }>;
 }) {
-  const actor = await requireActor(['owner', 'operator', 'driver']);
+  await requireSession();
   const params = await searchParams;
   const date = resolveBusinessDateParam(params.date);
   if (!getServerEnv().MONGODB_URI) {
@@ -54,7 +54,6 @@ export default async function OrdersPage({
     (row) =>
       row.order.items.length > 0 && row.order.items.every((item) => item.kitchenState === 'packed'),
   ).length;
-  const canWrite = actor.roles.some((role) => role === 'owner' || role === 'operator');
 
   return (
     <div>
@@ -78,17 +77,15 @@ export default async function OrdersPage({
         <MetricCard label="Kitchen ready" value={`${readyCount}/${active.length}`} />
       </div>
 
-      {canWrite ? (
-        <Button
-          asChild
-          className="mb-5 h-14 w-full rounded-2xl text-base font-black sm:w-auto sm:px-8"
-        >
-          <Link href={`/orders/new?date=${date}`}>
-            <Plus className="size-5" aria-hidden />
-            New order
-          </Link>
-        </Button>
-      ) : null}
+      <Button
+        asChild
+        className="mb-5 h-14 w-full rounded-2xl text-base font-black sm:w-auto sm:px-8"
+      >
+        <Link href={`/orders/new?date=${date}`}>
+          <Plus className="size-5" aria-hidden />
+          New order
+        </Link>
+      </Button>
 
       <div className="grid gap-3">
         {rows.map((row) => {
@@ -131,7 +128,7 @@ export default async function OrdersPage({
           <Card>
             <CardContent className="p-8 text-center text-sm text-muted-foreground">
               No orders scheduled for this date.
-              {canWrite ? ' Use “New order” to create the first one.' : ''}
+              {' Use “New order” to create the first one.'}
             </CardContent>
           </Card>
         ) : null}

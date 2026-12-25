@@ -148,6 +148,7 @@ export type PaymentDto = {
   receivedAt: string;
   note: string;
   reason: string;
+  reversesId?: string;
 };
 
 export function paymentDto(payment: PaymentEventDocument): PaymentDto {
@@ -159,6 +160,7 @@ export function paymentDto(payment: PaymentEventDocument): PaymentDto {
     receivedAt: payment.receivedAt.toISOString(),
     note: payment.note ?? '',
     reason: payment.reason ?? '',
+    reversesId: payment.reversesId?.toString(),
   };
 }
 

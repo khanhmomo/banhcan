@@ -10,9 +10,10 @@ test('local development env is valid without external credentials', () => {
 });
 
 test('blank environment values are treated as absent', () => {
-  const env = parseEnv({ MONGODB_URI: '', AUTH_SECRET: '' });
+  const env = parseEnv({ MONGODB_URI: '', SESSION_SECRET: '', ACCESS_PASSCODE: '' });
   assert.equal(env.MONGODB_URI, undefined);
-  assert.equal(env.AUTH_SECRET, undefined);
+  assert.equal(env.SESSION_SECRET, undefined);
+  assert.equal(env.ACCESS_PASSCODE, undefined);
 });
 
 test('invalid values fail with explicit variable names', () => {
@@ -20,12 +21,15 @@ test('invalid values fail with explicit variable names', () => {
     () => parseEnv({ APP_TIME_ZONE: 'UTC' as never }),
     /Invalid environment configuration/,
   );
-  assert.throws(() => parseEnv({ AUTH_SECRET: 'short' }), /AUTH_SECRET/);
+  assert.throws(() => parseEnv({ SESSION_SECRET: 'short' }), /SESSION_SECRET/);
+  assert.throws(() => parseEnv({ ACCESS_PASSCODE: 'abc' }), /ACCESS_PASSCODE/);
   assert.throws(() => parseEnv({ MONGODB_URI: 'https://example.com' }), /MONGODB_URI/);
-  assert.throws(() => parseEnv({ ALLOWLISTED_EMAILS: 'not-an-email' }), /ALLOWLISTED_EMAILS/);
 });
 
-test('partial OAuth configuration is rejected', () => {
-  assert.throws(() => parseEnv({ AUTH_GOOGLE_ID: 'client-id' }), /configured together/);
-  assert.throws(() => parseEnv({ AUTH_GOOGLE_SECRET: 'client-secret' }), /configured together/);
+test('valid access-control configuration is accepted', () => {
+  const env = parseEnv({
+    SESSION_SECRET: 'x'.repeat(32),
+    ACCESS_PASSCODE: '4921',
+  });
+  assert.equal(env.ACCESS_PASSCODE, '4921');
 });

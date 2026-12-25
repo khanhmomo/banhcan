@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 
 import { CustomerForm } from '@/components/operations/forms/customer-form';
 import { PageHeader } from '@/components/operations/page-header';
-import { requireActor } from '@/server/auth/session';
+import { requireSession } from '@/server/session';
 import { customerDto } from '@/server/dto';
 import { getCustomer } from '@/server/services/customers';
 import { ServiceError } from '@/server/services/errors';
@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: 'Edit customer' };
 export const dynamic = 'force-dynamic';
 
 export default async function EditCustomerPage({ params }: { params: Promise<{ id: string }> }) {
-  await requireActor(['owner', 'operator']);
+  await requireSession();
   const { id } = await params;
   let customer;
   try {

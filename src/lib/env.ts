@@ -11,9 +11,7 @@ export function getServerEnv() {
 
 export function getIntegrationStatus() {
   const env = getServerEnv();
-  const authConfigured = Boolean(
-    env.AUTH_SECRET && env.AUTH_GOOGLE_ID && env.AUTH_GOOGLE_SECRET && env.ALLOWLISTED_EMAILS,
-  );
+  const authConfigured = Boolean(env.SESSION_SECRET && env.ACCESS_PASSCODE);
 
   return {
     database: Boolean(env.MONGODB_URI),

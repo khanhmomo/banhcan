@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { ZodError } from 'zod';
 
-import { requireActor } from '@/server/auth/session';
+import { requireSession } from '@/server/session';
 import { createCustomer, updateCustomer } from '@/server/services/customers';
 import { ServiceError } from '@/server/services/errors';
 import { setKitchenUnitState } from '@/server/services/kitchen';
@@ -30,7 +30,7 @@ function refresh() {
 
 export async function createCustomerAction(input: unknown): Promise<ActionResult> {
   try {
-    const actor = await requireActor(['owner', 'operator']);
+    const actor = await requireSession();
     const id = await createCustomer(actor, input);
     refresh();
     return { ok: true, id };
@@ -44,7 +44,7 @@ export async function updateCustomerAction(
   input: unknown,
 ): Promise<ActionResult> {
   try {
-    const actor = await requireActor(['owner', 'operator']);
+    const actor = await requireSession();
     await updateCustomer(actor, customerId, input);
     refresh();
     return { ok: true, id: customerId };
@@ -55,7 +55,7 @@ export async function updateCustomerAction(
 
 export async function createOrderAction(input: unknown): Promise<ActionResult> {
   try {
-    const actor = await requireActor(['owner', 'operator']);
+    const actor = await requireSession();
     const id = await createOrder(actor, input);
     refresh();
     return { ok: true, id };
@@ -66,7 +66,7 @@ export async function createOrderAction(input: unknown): Promise<ActionResult> {
 
 export async function updateOrderAction(orderId: string, input: unknown): Promise<ActionResult> {
   try {
-    const actor = await requireActor(['owner', 'operator']);
+    const actor = await requireSession();
     await updateOrder(actor, orderId, input);
     refresh();
     return { ok: true, id: orderId };
@@ -81,7 +81,7 @@ export async function cancelOrderAction(
   reason: string,
 ): Promise<ActionResult> {
   try {
-    const actor = await requireActor(['owner', 'operator']);
+    const actor = await requireSession();
     await cancelOrder(actor, orderId, { expectedVersion, reason });
     refresh();
     return { ok: true, id: orderId };
@@ -95,7 +95,7 @@ export async function duplicateOrderAction(
   targetDate?: string,
 ): Promise<ActionResult> {
   try {
-    const actor = await requireActor(['owner', 'operator']);
+    const actor = await requireSession();
     const id = await duplicateOrder(actor, orderId, targetDate);
     refresh();
     return { ok: true, id };
@@ -106,7 +106,7 @@ export async function duplicateOrderAction(
 
 export async function recordPaymentAction(input: unknown): Promise<ActionResult> {
   try {
-    const actor = await requireActor(['owner', 'operator', 'driver']);
+    const actor = await requireSession();
     const result = await recordPayment(actor, input);
     refresh();
     return { ok: true, id: result.payment._id.toString() };
@@ -117,7 +117,7 @@ export async function recordPaymentAction(input: unknown): Promise<ActionResult>
 
 export async function recordRefundAction(input: unknown): Promise<ActionResult> {
   try {
-    const actor = await requireActor(['owner']);
+    const actor = await requireSession();
     const result = await recordRefund(actor, input);
     refresh();
     return { ok: true, id: result.payment._id.toString() };
@@ -132,7 +132,7 @@ export async function setKitchenUnitStateAction(
   target: string,
 ): Promise<ActionResult> {
   try {
-    const actor = await requireActor(['owner', 'operator']);
+    const actor = await requireSession();
     await setKitchenUnitState(actor, orderId, itemId, target);
     refresh();
     return { ok: true };
@@ -142,8 +142,7 @@ export async function setKitchenUnitStateAction(
 }
 
 export async function searchCustomersAction(query: string) {
-  const actor = await requireActor(['owner', 'operator', 'driver']);
-  if (!actor) return [];
+  await requireSession();
   const { listCustomers } = await import('@/server/services/customers');
   const { customerDto } = await import('@/server/dto');
   const customers = await listCustomers(query, 12);

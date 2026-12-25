@@ -12,7 +12,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { getServerEnv } from '@/lib/env';
 import { formatCents } from '@/lib/money';
 import { formatPhone, formatTime, PROTEIN_LABELS, STATE_LABELS } from '@/lib/labels';
-import { requireActor } from '@/server/auth/session';
+import { requireSession } from '@/server/session';
 import { paymentDto } from '@/server/dto';
 import { ServiceError } from '@/server/services/errors';
 import { getOrder } from '@/server/services/orders';
@@ -22,7 +22,7 @@ export const metadata: Metadata = { title: 'Order detail' };
 export const dynamic = 'force-dynamic';
 
 export default async function OrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const actor = await requireActor(['owner', 'operator', 'driver']);
+  await requireSession();
   const { id } = await params;
   if (!getServerEnv().MONGODB_URI) return <ConfigurationNotice />;
 
@@ -36,8 +36,6 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   const payments = await listPaymentsForOrder(order._id);
   const totalCents = orderTotalCents(order);
   const paidCents = netPaymentCents(payments);
-  const canWrite = actor.roles.some((role) => role === 'owner' || role === 'operator');
-  const canRefund = actor.roles.includes('owner');
 
   return (
     <div className="grid gap-5 lg:grid-cols-[1fr_380px] lg:items-start">
@@ -58,7 +56,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
             <Badge variant={order.state === 'canceled' ? 'destructive' : 'secondary'}>
               {STATE_LABELS[order.state]}
             </Badge>
-            {canWrite && order.state === 'open' ? (
+            {order.state === 'open' ? (
               <Button asChild variant="outline" className="h-11 rounded-xl font-bold">
                 <Link href={`/orders/${order._id.toString()}/edit`}>
                   <Pencil className="size-4" aria-hidden />
@@ -170,13 +168,8 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           </CardContent>
         </Card>
 
-        {canWrite ? (
-          <OrderActions
-            orderId={order._id.toString()}
-            version={order.version}
-            state={order.state}
-          />
-        ) : null}
+        <OrderActions orderId={order._id.toString()} version={order.version} state={order.state} />
+
         <p className="text-xs text-muted-foreground">
           Created {formatTime(order.createdAt.toISOString())} · v{order.version}
         </p>
@@ -188,7 +181,6 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           payments={payments.map(paymentDto)}
           totalCents={totalCents}
           paidCents={paidCents}
-          canRefund={canRefund}
           disabled={order.state === 'canceled'}
         />
       </div>

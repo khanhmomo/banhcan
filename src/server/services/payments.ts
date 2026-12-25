@@ -2,7 +2,7 @@ import 'server-only';
 
 import { ObjectId, type ClientSession, type Db } from 'mongodb';
 
-import { assertActorRole, type Actor } from '@/server/auth/session';
+import type { Session } from '@/server/session';
 import { getDb, getMongoClientPromise } from '@/server/db/mongo';
 import type { OrderDocument, PaymentEventDocument } from '@/server/db/types';
 import { writeAudit } from '@/server/services/audit';
@@ -44,6 +44,9 @@ async function netPaymentsInTransaction(db: Db, orderId: ObjectId, session: Clie
   return receipts - refunds;
 }
 
+// Two submissions carrying the same idempotency key are the same logical operation.
+// receivedAt is intentionally excluded: server-generated timestamps necessarily differ
+// across retried/concurrent duplicates of one logical payment.
 function samePaymentOperation(
   existing: PaymentEventDocument,
   input: {
@@ -58,8 +61,7 @@ function samePaymentOperation(
     existing.orderId.equals(input.orderId) &&
     existing.kind === input.kind &&
     existing.cents === input.cents &&
-    existing.method === input.method &&
-    existing.receivedAt.getTime() === input.receivedAt.getTime()
+    existing.method === input.method
   );
 }
 
@@ -71,7 +73,7 @@ async function insertPaymentWithLedgerLock({
 }: {
   db: Db;
   session: ClientSession;
-  actor: Actor;
+  actor: Session;
   input: {
     orderId: ObjectId;
     kind: 'receipt' | 'refund';
@@ -102,13 +104,34 @@ async function insertPaymentWithLedgerLock({
   if (input.kind === 'receipt' && input.cents > total - netCollected) {
     throw conflict('Payment would exceed the outstanding order balance');
   }
-  if (input.kind === 'refund' && input.cents > netCollected) {
-    throw conflict('Refund cannot exceed net collected receipts');
+  if (input.kind === 'refund') {
+    if (input.cents > netCollected) {
+      throw conflict('Refund cannot exceed net collected receipts');
+    }
+    if (input.reversesId) {
+      const original = await events.findOne({ _id: input.reversesId }, { session });
+      if (!original || original.kind !== 'receipt' || !original.orderId.equals(input.orderId)) {
+        throw conflict('Original payment not found for this order');
+      }
+      const prior = await events
+        .aggregate<{ _id: null; cents: number }>(
+          [
+            { $match: { reversesId: input.reversesId, kind: 'refund' } },
+            { $group: { _id: null, cents: { $sum: '$cents' } } },
+          ],
+          { session },
+        )
+        .toArray();
+      const refundable = original.cents - (prior[0]?.cents ?? 0);
+      if (input.cents > refundable) {
+        throw conflict('Refund exceeds the refundable amount for this payment');
+      }
+    }
   }
 
   const lock = await orders.updateOne(
     { _id: input.orderId, paymentLedgerVersion: order.paymentLedgerVersion },
-    { $inc: { paymentLedgerVersion: 1 }, $set: { updatedAt: new Date(), updatedBy: actor.id } },
+    { $inc: { paymentLedgerVersion: 1 }, $set: { updatedAt: new Date(), updatedBy: actor.device } },
     { session },
   );
   if (lock.matchedCount === 0)
@@ -122,7 +145,7 @@ async function insertPaymentWithLedgerLock({
     cents: input.cents,
     method: input.method,
     receivedAt: input.receivedAt,
-    recordedBy: actor.id,
+    recordedBy: actor.device,
     note: input.note,
     reason: input.reason,
     reversesId: input.reversesId,
@@ -144,7 +167,7 @@ async function insertPaymentWithLedgerLock({
 }
 
 async function runPaymentTransaction(
-  actor: Actor,
+  actor: Session,
   input: {
     orderId: ObjectId;
     kind: 'receipt' | 'refund';
@@ -196,8 +219,7 @@ async function runPaymentTransaction(
   throw lastError;
 }
 
-export async function recordPayment(actor: Actor, rawInput: unknown) {
-  assertActorRole(actor, ['owner', 'operator', 'driver']);
+export async function recordPayment(actor: Session, rawInput: unknown) {
   const input = paymentInputSchema.parse(rawInput);
   return runPaymentTransaction(actor, {
     orderId: new ObjectId(input.orderId),
@@ -210,18 +232,40 @@ export async function recordPayment(actor: Actor, rawInput: unknown) {
   });
 }
 
-export async function recordRefund(actor: Actor, rawInput: unknown) {
-  assertActorRole(actor, ['owner']);
+export async function recordRefund(actor: Session, rawInput: unknown) {
   const input = refundInputSchema.parse(rawInput);
+  const reversesId = new ObjectId(input.reversesId);
+  const orderId = new ObjectId(input.orderId);
+
+  const db = await getDb();
+  const events = db.collection<PaymentEventDocument>('paymentEvents');
+  const original = await events.findOne({ _id: reversesId });
+  if (!original || original.kind !== 'receipt' || !original.orderId.equals(orderId)) {
+    throw notFound('Original payment not found for this order');
+  }
+  const priorRefunds = await events
+    .aggregate<{ _id: null; cents: number }>([
+      { $match: { reversesId, kind: 'refund' } },
+      { $group: { _id: null, cents: { $sum: '$cents' } } },
+    ])
+    .toArray();
+  const alreadyRefunded = priorRefunds[0]?.cents ?? 0;
+  const refundable = original.cents - alreadyRefunded;
+  if (input.amountCents > refundable) {
+    throw conflict(
+      `Refund exceeds the refundable amount for this payment (${(refundable / 100).toFixed(2)} USD remaining)`,
+    );
+  }
+
   return runPaymentTransaction(actor, {
-    orderId: new ObjectId(input.orderId),
+    orderId,
     kind: 'refund',
     cents: input.amountCents,
     method: input.method,
     receivedAt: new Date(),
     idempotencyKey: input.idempotencyKey,
     reason: input.reason,
-    reversesId: input.reversesId ? new ObjectId(input.reversesId) : undefined,
+    reversesId,
   });
 }
 

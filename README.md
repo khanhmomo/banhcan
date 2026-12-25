@@ -2,22 +2,23 @@
 
 Internal order, kitchen and delivery workflow for a family bánh căn business in Houston. USD, integer cents, America/Chicago business dates. This repository is independent from SGTool.
 
-## Current status: M1 database, authentication, orders and payments
+## Current status: M1.1 simplified shared-passcode architecture
 
 Implemented:
 
 - Next.js App Router + strict TypeScript project structure under `src/`.
 - Tailwind CSS v4 design tokens and shadcn/ui-style local primitives.
 - Responsive operations shell: desktop sidebar, mobile bottom navigation, large touch targets, URL-driven business-date control.
+- **Shared passcode access control**: one family passcode unlocks each device for 30 days through signed, expiring, httpOnly session cookies. No accounts, no roles, no OAuth — every authorized device has full access. Failed attempts are rate-limited (5 failures → 15-minute lockout), and access fails closed when configuration is missing.
 - **MongoDB persistence** with server-only connection management, JSON-schema validators, indexes, idempotent migrations and multi-document transactions.
-- **Google authentication with email allowlist and RBAC** (owner / operator / driver). All operational pages, layouts and server actions fail closed when unauthenticated or unauthorized.
 - **Customer management**: search by name/phone, normalized phone numbers, multiple saved addresses, order history, immutable order-level snapshots.
-- **Order management**: mobile-fast entry, create/edit/duplicate/cancel, per-portion protein/customization/allergy instructions, independent per-unit kitchen state, delivery/pickup, requested windows, fees/discounts, human-readable order numbers, optimistic concurrency.
-- **Payment management**: append-only receipt/refund events, cash/Zelle/Venmo/other, partial payments, owner-only refunds with reasons, server-side overpayment and duplicate-payment prevention through transactions and idempotency keys.
-- **Kitchen board** with per-portion state transitions; **delivery queue**; **daily reports** separating booked sales from actual receipts.
-- Integration tests against an isolated in-memory replica set plus an authenticated end-to-end verification script using a non-production test sign-in.
+- **Order management**: mobile-fast entry, create/edit/duplicate/cancel, per-portion protein/customization/allergy instructions, independent per-unit kitchen state, delivery/pickup, requested windows, fees/discounts, optimistic concurrency.
+- **Payment management**: append-only receipt/refund events, cash/Zelle/Venmo/other, partial payments, refunds tied to the original receipt with selectable refund method and required reasons, server-side overpayment and duplicate prevention through transactions and idempotency keys.
+- **Kitchen board**, **delivery queue**, and **daily reports** separating booked sales from actual receipts.
+- Audit events record timestamp, action, affected record, changed fields and an optional device label — no individual user identities.
+- Integration tests against an isolated in-memory replica set plus a full end-to-end verification script that exercises the real passcode flow.
 
-Not implemented yet: realtime synchronization, delivery trips/route optimization (M3), Google Maps integration, PWA service worker, CSV exports, deployment. Synthetic fixtures are gone from operational views; do not enter real customer information until Atlas and OAuth are configured.
+Not implemented yet: realtime synchronization, delivery trips/route optimization (M3), Google Maps integration, PWA service worker, CSV exports, deployment.
 
 ## Requirements
 
@@ -32,7 +33,7 @@ npm run typecheck
 npm run lint
 npm test                  # pure domain + env unit tests
 npm run test:integration  # MongoDB service tests on an isolated in-memory replica set
-npm run test:e2e          # authenticated end-to-end verification (in-memory DB, test sign-in)
+npm run test:e2e          # end-to-end verification of the real passcode flow (isolated in-memory DB)
 npm run migrate           # idempotent Atlas schema/index/product migration
 npm run build
 npm run dev
@@ -49,7 +50,6 @@ Other useful commands:
 ```sh
 npm run format
 npm run format:check
-npm run capture:screenshots  # macOS local QA helper using installed Microsoft Edge
 ```
 
 Open http://localhost:3000. `/` redirects to `/orders`.
@@ -58,31 +58,28 @@ Open http://localhost:3000. `/` redirects to `/orders`.
 
 Copy `.env.example` to `.env.local` and fill in the values below. **Never commit `.env.local` or paste credentials into chat.**
 
-### MongoDB Atlas setup (owner)
+### MongoDB Atlas setup (owner), step by step
 
-1. Create a free Atlas cluster at https://cloud.mongodb.com (M0 Sandbox is sufficient).
-2. Create a database user with a strong password (Database Access → Add New Database User).
-3. Network Access → add your current IP (or `0.0.0.0/0` temporarily for Vercel serverless, since Vercel egress IPs vary — prefer tightening with Atlas private networking or the Vercel integration later).
-4. Copy the connection string (Drivers → Node.js) and set it as `MONGODB_URI`, replacing `<password>`.
-5. Set `MONGODB_DB=banh_can_ops` (use `banh_can_ops_test` for isolated testing).
-6. Run `npm run migrate` once to create collections, validators, indexes and seed product pricing. The migration is idempotent.
+1. **Create the cluster**: sign in at https://cloud.mongodb.com → create a project (e.g. `banh-can`) → Build a Database → choose the free **M0** tier → pick a region close to Houston (e.g. `us-east1`/`us-central1`) → name it e.g. `banhcan-cluster` → Create.
+2. **Create the database user**: Security → Database Access → Add New Database User → password authentication → choose a username and generate a strong password (save it once — you will not see it again) → under Database User Privileges select **Read and write to any database** (the app manages only its own database, but Atlas roles are not collection-granular on M0) → Add User.
+3. **Configure network access**: Security → Network Access → Add IP Address. For local development, add your current IP. For Vercel serverless later, egress IPs are not fixed — either add `0.0.0.0/0` (acceptable for a small internal app when combined with the strong database password and TLS) or use the Atlas–Vercel integration/private networking when available. Do not commit IP addresses anywhere.
+4. **Get the connection string**: Database → Connect → Drivers → Node.js → copy the URI, which looks like `mongodb+srv://<username>:<password>@banhcan-cluster.xxxxx.mongodb.net/?retryWrites=true&w=majority`.
+5. **Configure `.env.local`**: paste the URI as `MONGODB_URI` with the real password substituted for `<password>`, and set `MONGODB_DB=banh_can_ops`. For a disposable test database use `banh_can_ops_test` instead — never run tests or migrations against a database containing real customer data unless it is the intended production setup.
+6. **Initialize**: run `npm run migrate`. Expected output: `MongoDB migration complete for database "banh_can_ops".` The migration is idempotent — safe to re-run; it creates validators, indexes and seeds the two products (Party Tray $60, Individual Portion $15).
+7. **Verify**: start the app with `npm run dev`, unlock with the passcode, and create a test customer/order. `GET /api/health` should report `"database": true`. Delete the test records afterwards by canceling the test order or using a separate test database.
 
-### Google OAuth setup (owner)
+### Shared passcode setup (owner)
 
-1. Go to https://console.cloud.google.com → create or select a project.
-2. APIs & Services → OAuth consent screen → External (or Internal if Workspace) → fill in app name.
-3. APIs & Services → Credentials → Create Credentials → OAuth client ID → Web application.
-4. Authorized JavaScript origins: `http://localhost:3000` (and your production URL later).
-5. Authorized redirect URIs: `http://localhost:3000/api/auth/callback/google` (and `https://<your-domain>/api/auth/callback/google` later).
-6. Copy the client ID/secret into `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET`.
-7. Generate `AUTH_SECRET` with `openssl rand -base64 32`.
-8. Configure `ALLOWLISTED_EMAILS` (comma-separated Google emails allowed to sign in) and `AUTH_USER_ROLES` (comma-separated `email:role` or `email:role+role` entries; roles are `owner`, `operator`, `driver`).
+1. Generate a session signing secret: `openssl rand -base64 32`.
+2. Set `SESSION_SECRET` to that value in `.env.local`.
+3. Choose a family passcode (minimum 4 characters; longer is better) and set `ACCESS_PASSCODE`.
+4. Every family device enters the same passcode once and stays unlocked for 30 days. Changing `ACCESS_PASSCODE` affects new unlocks; changing `SESSION_SECRET` invalidates all existing sessions immediately.
 
-Until both Atlas and OAuth are configured, the application fails closed: operational pages redirect to sign-in and no data is exposed.
+Until both Atlas and access control are configured, the application fails closed: operational pages redirect to the passcode screen and no data is exposed.
 
-### Non-production E2E sign-in
+### End-to-end verification
 
-`AUTH_TEST_MODE=email:password` enables a credentials test user **only when `NODE_ENV` is not production**. It exists so automated end-to-end verification can run without real Google credentials. Never set it in production. `npm run test:e2e` uses an isolated in-memory database and never touches real data.
+`npm run test:e2e` spins up an isolated in-memory database plus the dev server with a throwaway passcode, then exercises the real unlock flow, customer/order creation, payments, kitchen transitions, reporting, session persistence and logout. It never touches real data. CI runs the same script with Playwright chromium.
 
 ## Architecture notes
 
@@ -97,4 +94,4 @@ Read `AGENTS.md`, `DEVIN_START_HERE.md`, and all documents in `docs/` before cha
 
 ## Owner decisions still needed
 
-Final branding/language, user emails/roles, private base address, map provider budget/keys, delivery fees, tax/refund policy, payment methods, pickup requirements, delivery windows and approved deployment destination.
+Final branding/language, private base address, map provider budget/keys, delivery fees, tax/refund policy, payment methods, pickup requirements, delivery windows and approved deployment destination.

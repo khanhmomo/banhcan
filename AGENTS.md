@@ -3,7 +3,7 @@ Read docs/PRODUCT_SPEC.md, docs/ARCHITECTURE.md and docs/ACCEPTANCE.md before ch
 - Maintain strict TypeScript, money in integer cents, business date America/Chicago; server instants UTC.
 - Keep order fulfillment, item kitchen readiness, payment events and trip states independent.
 - All eligible orders atomically claimed on start; snapshot active trip; new ready orders wait.
-- Auth and role checks on all server access. Never log real customer data, addresses, secrets or payment notes. Never include secrets in Git or client bundles.
+- Shared-passcode session checks on all server access. Never log real customer data, addresses, secrets or payment notes. Never include secrets in Git or client bundles.
 - Prefer simple, reliable implementation; don't rebuild SGTool complexity. No paid service enablement, deployment, external messaging or real credentials without owner approval.
 - Run test/typecheck/build and report results before completion. Add concurrency and E2E tests for all production flows. Do not claim map optimization or realtime unless actually implemented.
 - UI must keep customization/food allergy notes visible across all handoffs; no food safety assurances.

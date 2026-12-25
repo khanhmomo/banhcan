@@ -2,7 +2,7 @@ import 'server-only';
 
 import { ObjectId, type Collection, type Filter } from 'mongodb';
 
-import { assertActorRole, type Actor } from '@/server/auth/session';
+import type { Session } from '@/server/session';
 import { getDb } from '@/server/db/mongo';
 import type { CustomerDocument } from '@/server/db/types';
 import { conflict, notFound, ServiceError } from '@/server/services/errors';
@@ -39,8 +39,7 @@ function prepareCustomerInput(input: unknown) {
   };
 }
 
-export async function createCustomer(actor: Actor, input: unknown) {
-  assertActorRole(actor, ['owner', 'operator']);
+export async function createCustomer(actor: Session, input: unknown) {
   const prepared = prepareCustomerInput(input);
   const db = await getDb();
   const now = new Date();
@@ -60,8 +59,7 @@ export async function createCustomer(actor: Actor, input: unknown) {
   return result.insertedId.toString();
 }
 
-export async function updateCustomer(actor: Actor, customerIdInput: unknown, input: unknown) {
-  assertActorRole(actor, ['owner', 'operator']);
+export async function updateCustomer(actor: Session, customerIdInput: unknown, input: unknown) {
   const customerId = objectIdSchema.parse(customerIdInput);
   const parsed = updateCustomerInputSchema.parse(input);
   const prepared = prepareCustomerInput(parsed);

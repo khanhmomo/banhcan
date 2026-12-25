@@ -1,11 +1,11 @@
-// Authenticated end-to-end verification. Uses an isolated in-memory MongoDB replica set
-// and the non-production credentials test provider. Never touches real data.
+// End-to-end verification of the shared passcode system and core operations.
+// Uses an isolated in-memory MongoDB replica set. Never touches real data.
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
 
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
-import { chromium } from 'playwright-core';
+import { existsSync, mkdirSync } from 'node:fs';
+import { chromium } from 'playwright';
 
 const PORT = 3123;
 const BASE = `http://localhost:${PORT}`;
@@ -45,10 +45,8 @@ const env = {
   PORT: String(PORT),
   MONGODB_URI: mongoUri,
   MONGODB_DB: 'banhcan_e2e',
-  AUTH_SECRET: authSecret,
-  AUTH_TEST_MODE: 'test-owner@banhcan.test:e2e-password',
-  AUTH_GOOGLE_ID: '',
-  AUTH_GOOGLE_SECRET: '',
+  SESSION_SECRET: authSecret,
+  ACCESS_PASSCODE: 'e2e-test-passcode',
 };
 
 console.log('running migration against isolated in-memory database…');
@@ -71,7 +69,11 @@ try {
   await waitForServer(`${BASE}/sign-in`);
   if (serverExited) throw new Error('dev server exited early');
 
-  browser = await chromium.launch({ executablePath: EDGE, headless: true });
+  // Prefer the locally installed Edge browser on macOS dev machines; fall back to the
+  // Playwright-managed chromium used in CI.
+  browser = existsSync(EDGE)
+    ? await chromium.launch({ executablePath: EDGE, headless: true })
+    : await chromium.launch({ headless: true });
   const context = await browser.newContext({ viewport: { width: 1440, height: 960 } });
   const page = await context.newPage();
   page.setDefaultTimeout(60000);
@@ -80,13 +82,19 @@ try {
   await page.goto(`${BASE}/orders`, { waitUntil: 'domcontentloaded' });
   await page.waitForURL(/sign-in/, { timeout: 60000 });
   check(page.url().includes('/sign-in'), 'unauthenticated /orders redirects to /sign-in');
+  mkdirSync(SCREENSHOT_DIR, { recursive: true });
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/m11-passcode.png` });
 
-  console.log('2. test credentials sign-in');
-  await page.getByLabel('Test email').fill('test-owner@banhcan.test');
-  await page.getByLabel('Test password').fill('e2e-password');
-  await page.getByRole('button', { name: 'Sign in as test user' }).click();
+  console.log('2. passcode sign-in with wrong-then-correct passcode');
+  await page.getByRole('textbox', { name: 'Passcode' }).fill('wrong-passcode');
+  await page.getByRole('button', { name: 'Unlock' }).click();
+  await page.getByText('Incorrect passcode').waitFor({ timeout: 60000 });
+  check(await page.getByText('Incorrect passcode').isVisible(), 'wrong passcode shows error');
+  await page.getByRole('textbox', { name: 'Passcode' }).fill('e2e-test-passcode');
+  await page.getByRole('textbox', { name: 'Device name (optional)' }).fill('E2E runner');
+  await page.getByRole('button', { name: 'Unlock' }).click();
   await page.waitForURL(/\/orders/, { timeout: 60000 });
-  check(/\/orders/.test(page.url()), 'signed in and landed on /orders');
+  check(/\/orders/.test(page.url()), 'unlocked and landed on /orders');
 
   console.log('3. create customer');
   await page.goto(`${BASE}/customers/new`);
@@ -124,6 +132,8 @@ try {
   await page.getByRole('button', { name: 'Record payment' }).click();
   await page.getByText('Paid in full').waitFor({ timeout: 60000 });
   check(await page.getByText('Paid in full').isVisible(), 'paid in full after recording payment');
+  mkdirSync(SCREENSHOT_DIR, { recursive: true });
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/m11-desktop-order-detail.png`, fullPage: true });
 
   console.log('6. kitchen state transitions');
   await page.goto(`${BASE}/kitchen`);
@@ -145,11 +155,24 @@ try {
   const receiptsText = await page.locator('main').innerText();
   check(/\$75\.00/.test(receiptsText), 'receipt total $75.00 visible in reports');
 
+  console.log('8a. session persists across navigation and logout works');
+  await page.goto(`${BASE}/reports`);
+  await page.waitForTimeout(1500);
+  check(!page.url().includes('/sign-in'), 'session persists across navigation');
+  await page.getByRole('button', { name: 'Lock device' }).first().click();
+  await page.waitForURL(/sign-in/, { timeout: 60000 });
+  check(page.url().includes('/sign-in'), 'logout returns to passcode screen');
+  await page.goto(`${BASE}/orders`);
+  await page.waitForURL(/sign-in/, { timeout: 60000 });
+  check(page.url().includes('/sign-in'), 'session is gone after logout');
+  await page.getByRole('textbox', { name: 'Passcode' }).fill('e2e-test-passcode');
+  await page.getByRole('button', { name: 'Unlock' }).click();
+  await page.waitForURL(/\/orders/, { timeout: 60000 });
+
   console.log('8. screenshots');
-  mkdirSync(SCREENSHOT_DIR, { recursive: true });
   await page.goto(`${BASE}/orders`);
   await page.waitForTimeout(2000);
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/m1-desktop-orders.png`, fullPage: true });
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/m11-desktop-orders.png`, fullPage: true });
   const mobile = await browser.newContext({
     viewport: { width: 390, height: 844 },
     storageState: await context.storageState(),
@@ -157,11 +180,11 @@ try {
   const mobilePage = await mobile.newPage();
   await mobilePage.goto(`${BASE}/kitchen`);
   await mobilePage.waitForTimeout(2000);
-  await mobilePage.screenshot({ path: `${SCREENSHOT_DIR}/m1-mobile-kitchen.png`, fullPage: true });
+  await mobilePage.screenshot({ path: `${SCREENSHOT_DIR}/m11-mobile-kitchen.png`, fullPage: true });
   await mobilePage.goto(`${BASE}/orders/new`);
   await mobilePage.waitForTimeout(2000);
   await mobilePage.screenshot({
-    path: `${SCREENSHOT_DIR}/m1-mobile-order-entry.png`,
+    path: `${SCREENSHOT_DIR}/m11-mobile-order-entry.png`,
     fullPage: true,
   });
   check(true, 'screenshots captured');

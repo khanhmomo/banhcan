@@ -1,19 +1,5 @@
 import type { ObjectId } from 'mongodb';
 
-export type Role = 'owner' | 'operator' | 'driver';
-export const ROLES: readonly Role[] = ['owner', 'operator', 'driver'];
-
-export type UserDocument = {
-  _id: ObjectId;
-  emailNormalized: string;
-  displayName: string;
-  roles: Role[];
-  active: boolean;
-  createdAt: Date;
-  updatedAt: Date;
-  lastSignInAt?: Date;
-};
-
 export type CustomerAddress = {
   id: string;
   label: string;
@@ -130,9 +116,9 @@ export type PaymentEventDocument = {
 
 export type AuditEventDocument = {
   _id: ObjectId;
-  actorId: string;
+  actor: string;
   action: string;
-  entityType: 'user' | 'customer' | 'product' | 'order' | 'paymentEvent' | 'trip' | 'settings';
+  entityType: 'customer' | 'product' | 'order' | 'paymentEvent' | 'trip' | 'settings';
   entityId: string;
   timestamp: Date;
   changedFields: string[];
@@ -146,7 +132,7 @@ export type CounterDocument = {
 
 export type TripDocument = {
   _id: ObjectId;
-  driverId: ObjectId;
+  device: string;
   businessDate: string;
   status: 'planning' | 'active' | 'returning' | 'closed';
   activeKey?: string;

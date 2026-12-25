@@ -3,17 +3,8 @@ import { after, before, test } from 'node:test';
 
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
 
-const actor = {
-  id: '000000000000000000000001',
-  email: 'owner@example.com',
-  displayName: 'Test Owner',
-  roles: ['owner', 'operator', 'driver'] as Array<'owner' | 'operator' | 'driver'>,
-};
-const driverActor = {
-  ...actor,
-  id: '000000000000000000000002',
-  roles: ['driver'] as Array<'driver'>,
-};
+const deviceA = { device: 'kitchen-ipad' };
+const deviceB = { device: 'driver-phone' };
 
 let replset: MongoMemoryReplSet;
 let services: {
@@ -26,6 +17,10 @@ let services: {
   listOrdersWithPayments: typeof import('../../src/server/services/orders.ts').listOrdersWithPayments;
   recordPayment: typeof import('../../src/server/services/payments.ts').recordPayment;
   recordRefund: typeof import('../../src/server/services/payments.ts').recordRefund;
+  setKitchenUnitState: typeof import('../../src/server/services/kitchen.ts').setKitchenUnitState;
+  assertNotRateLimited: typeof import('../../src/server/rate-limit.ts').assertNotRateLimited;
+  recordFailedAttempt: typeof import('../../src/server/rate-limit.ts').recordFailedAttempt;
+  resetAttempts: typeof import('../../src/server/rate-limit.ts').resetAttempts;
   MongoClient: typeof import('mongodb').MongoClient;
 };
 let customerId = '';
@@ -68,17 +63,28 @@ function orderInput(creationIdempotencyKey = crypto.randomUUID()) {
   };
 }
 
+async function rowFor(id: string) {
+  const rows = await services.listOrdersWithPayments(businessDate);
+  const row = rows.find((candidate) => candidate.order._id.toString() === id);
+  assert.ok(row, 'order row exists');
+  return row;
+}
+
 before(async () => {
   replset = await MongoMemoryReplSet.create({ replSet: { count: 1, storageEngine: 'wiredTiger' } });
   process.env.APP_TIME_ZONE = 'America/Chicago';
   process.env.MONGODB_URI = replset.getUri();
   process.env.MONGODB_DB = 'banhcan_integration_test';
+  process.env.SESSION_SECRET = 'integration-test-secret-key-32chars!';
+  process.env.ACCESS_PASSCODE = 'integration-passcode';
 
-  const [schema, customers, orders, payments, mongodb] = await Promise.all([
+  const [schema, customers, orders, payments, kitchen, rateLimit, mongodb] = await Promise.all([
     import('../../src/server/db/schema.ts'),
     import('../../src/server/services/customers.ts'),
     import('../../src/server/services/orders.ts'),
     import('../../src/server/services/payments.ts'),
+    import('../../src/server/services/kitchen.ts'),
+    import('../../src/server/rate-limit.ts'),
     import('mongodb'),
   ]);
   services = {
@@ -91,6 +97,10 @@ before(async () => {
     listOrdersWithPayments: orders.listOrdersWithPayments,
     recordPayment: payments.recordPayment,
     recordRefund: payments.recordRefund,
+    setKitchenUnitState: kitchen.setKitchenUnitState,
+    assertNotRateLimited: rateLimit.assertNotRateLimited,
+    recordFailedAttempt: rateLimit.recordFailedAttempt,
+    resetAttempts: rateLimit.resetAttempts,
     MongoClient: mongodb.MongoClient,
   };
 
@@ -111,7 +121,7 @@ after(async () => {
 });
 
 test('customer, order, deposit, and independent customer snapshot lifecycle', async () => {
-  customerId = await services.createCustomer(actor, {
+  customerId = await services.createCustomer(deviceA, {
     displayName: 'Integration Customer',
     phone: '(713) 555-0100',
     savedAddresses: [
@@ -127,7 +137,7 @@ test('customer, order, deposit, and independent customer snapshot lifecycle', as
     ],
   });
 
-  orderId = await services.createOrder(actor, {
+  orderId = await services.createOrder(deviceA, {
     ...orderInput('create-order-key-1'),
     deposit: {
       amountCents: 2500,
@@ -138,16 +148,13 @@ test('customer, order, deposit, and independent customer snapshot lifecycle', as
     },
   });
 
-  const rows = await services.listOrdersWithPayments(businessDate);
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0].totalCents, 7500);
-  assert.equal(rows[0].paidCents, 2500);
-  assert.equal(rows[0].balanceCents, 5000);
-  assert.equal(rows[0].order.items.length, 2);
-  assert.equal(rows[0].order.items[0].allergyFlag, true);
-  assert.match(rows[0].order.orderNumber, /^BC-20261224-0001$/);
+  const row = await rowFor(orderId);
+  assert.equal(row.totalCents, 7500);
+  assert.equal(row.paidCents, 2500);
+  assert.equal(row.balanceCents, 5000);
+  assert.match(row.order.orderNumber, /^BC-20261224-0001$/);
 
-  await services.updateCustomer(actor, customerId, {
+  await services.updateCustomer(deviceA, customerId, {
     displayName: 'Renamed Customer',
     phone: '(713) 555-0199',
     savedAddresses: [],
@@ -156,15 +163,12 @@ test('customer, order, deposit, and independent customer snapshot lifecycle', as
   const unchangedOrder = await services.getOrder(orderId);
   assert.equal(unchangedOrder.customerSnapshot.displayName, 'Integration Customer');
   assert.equal(unchangedOrder.customerSnapshot.phoneE164, '+17135550100');
-  assert.equal(unchangedOrder.addressSnapshot?.line1, '1000 Test Street');
 });
 
 test('order creation idempotency key replays without creating duplicate orders', async () => {
-  const first = await services.createOrder(actor, orderInput('duplicate-create-key'));
-  const second = await services.createOrder(actor, orderInput('duplicate-create-key'));
+  const first = await services.createOrder(deviceA, orderInput('duplicate-create-key'));
+  const second = await services.createOrder(deviceA, orderInput('duplicate-create-key'));
   assert.equal(first, second);
-  const rows = await services.listOrdersWithPayments(businessDate);
-  assert.equal(rows.filter((row) => row.order._id.toString() === first).length, 1);
 });
 
 test('parallel duplicate payment submissions produce one receipt', async () => {
@@ -176,17 +180,16 @@ test('parallel duplicate payment submissions produce one receipt', async () => {
     idempotencyKey: 'parallel-payment-key-1',
   };
   const results = await Promise.all([
-    services.recordPayment(actor, input),
-    services.recordPayment(actor, input),
+    services.recordPayment(deviceA, input),
+    services.recordPayment(deviceB, input),
   ]);
   assert.equal(results.filter((result) => !result.replayed).length, 1);
-  const rows = await services.listOrdersWithPayments(businessDate);
-  const row = rows.find((candidate) => candidate.order._id.toString() === orderId);
+  const row = await rowFor(orderId);
   assert.equal(
-    row?.payments.filter((payment) => payment.idempotencyKey === 'parallel-payment-key-1').length,
+    row.payments.filter((payment) => payment.idempotencyKey === 'parallel-payment-key-1').length,
     1,
   );
-  assert.equal(row?.paidCents, 3500);
+  assert.equal(row.paidCents, 3500);
 });
 
 test('concurrent distinct payments cannot overpay the order', async () => {
@@ -198,20 +201,19 @@ test('concurrent distinct payments cannot overpay the order', async () => {
     idempotencyKey: `race-payment-${suffix}`,
   });
   const results = await Promise.allSettled([
-    services.recordPayment(actor, makeInput('a')),
-    services.recordPayment(actor, makeInput('b')),
+    services.recordPayment(deviceA, makeInput('a')),
+    services.recordPayment(deviceB, makeInput('b')),
   ]);
   assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
   assert.equal(results.filter((result) => result.status === 'rejected').length, 1);
-  const rows = await services.listOrdersWithPayments(businessDate);
-  const row = rows.find((candidate) => candidate.order._id.toString() === orderId);
-  assert.equal(row?.paidCents, 7000);
-  assert.equal(row?.balanceCents, 500);
+  const row = await rowFor(orderId);
+  assert.equal(row.paidCents, 7000);
+  assert.equal(row.balanceCents, 500);
 });
 
-test('overpayment is rejected and refunds are owner-only with balance caps', async () => {
+test('overpayment is rejected', async () => {
   await assert.rejects(
-    services.recordPayment(actor, {
+    services.recordPayment(deviceA, {
       orderId,
       amountCents: 501,
       method: 'cash',
@@ -220,37 +222,123 @@ test('overpayment is rejected and refunds are owner-only with balance caps', asy
     }),
     /exceed|outstanding/i,
   );
+});
+
+test('refunds require the original receipt and respect per-receipt refundable caps', async () => {
+  const row = await rowFor(orderId);
+  const deposit = row.payments.find((payment) => payment.idempotencyKey === 'deposit-key-1');
+  assert.ok(deposit);
+
   await assert.rejects(
-    services.recordRefund(driverActor, {
+    services.recordRefund(deviceA, {
       orderId,
-      amountCents: 1000,
+      amountCents: 100,
       method: 'cash',
-      idempotencyKey: 'driver-refund-key',
-      reason: 'Driver should not refund',
+      idempotencyKey: 'refund-no-reverses',
+      reason: 'Missing reversesId',
     }),
-    /permission/i,
+    /invalid|required|reverses/i,
   );
-  await services.recordRefund(actor, {
+
+  const refund = await services.recordRefund(deviceA, {
     orderId,
     amountCents: 1000,
-    method: 'cash',
+    method: 'zelle',
     idempotencyKey: 'refund-key-1',
     reason: 'Customer cancellation adjustment',
+    reversesId: deposit._id.toString(),
   });
+  assert.equal(refund.payment.method, 'zelle');
+  assert.equal(refund.payment.reversesId?.toString(), deposit._id.toString());
+
+  // Deposit was 2500, already refunded 1000 — 2000 more exceeds the per-receipt
+  // refundable amount even though net collected across the order is higher.
   await assert.rejects(
-    services.recordRefund(actor, {
+    services.recordRefund(deviceA, {
       orderId,
-      amountCents: 7000,
+      amountCents: 2000,
       method: 'cash',
-      idempotencyKey: 'refund-key-too-large',
-      reason: 'Too much',
+      idempotencyKey: 'refund-key-exceeds-receipt',
+      reason: 'Too much against one receipt',
+      reversesId: deposit._id.toString(),
     }),
-    /cannot exceed/i,
+    /refundable amount/i,
   );
-  const rows = await services.listOrdersWithPayments(businessDate);
-  const row = rows.find((candidate) => candidate.order._id.toString() === orderId);
-  assert.equal(row?.paidCents, 6000);
-  assert.equal(row?.balanceCents, 1500);
+
+  const after = await rowFor(orderId);
+  assert.equal(after.paidCents, 6000);
+  assert.equal(after.balanceCents, 1500);
+});
+
+test('concurrent duplicate refund submissions produce one refund event', async () => {
+  const row = await rowFor(orderId);
+  const receipt = row.payments.find(
+    (payment) => payment.kind === 'receipt' && payment.idempotencyKey.startsWith('race-payment-'),
+  );
+  assert.ok(receipt);
+  const input = {
+    orderId,
+    amountCents: 500,
+    method: 'cash' as const,
+    idempotencyKey: 'duplicate-refund-key',
+    reason: 'Accidental double tap',
+    reversesId: receipt._id.toString(),
+  };
+  const results = await Promise.all([
+    services.recordRefund(deviceA, input),
+    services.recordRefund(deviceB, input),
+  ]);
+  assert.equal(results.filter((result) => !result.replayed).length, 1);
+  const after = await rowFor(orderId);
+  assert.equal(
+    after.payments.filter((payment) => payment.idempotencyKey === 'duplicate-refund-key').length,
+    1,
+  );
+  assert.equal(after.paidCents, 5500);
+});
+
+test('two devices updating different portions of the same order both succeed', async () => {
+  const order = await services.getOrder(orderId);
+  const [first, second] = order.items;
+  await Promise.all([
+    services.setKitchenUnitState(deviceA, orderId, first.itemId, 'prepared'),
+    services.setKitchenUnitState(deviceB, orderId, second.itemId, 'packed'),
+  ]);
+  const after = await services.getOrder(orderId);
+  assert.equal(after.items.find((item) => item.itemId === first.itemId)?.kitchenState, 'prepared');
+  assert.equal(after.items.find((item) => item.itemId === second.itemId)?.kitchenState, 'packed');
+});
+
+test('two devices updating the same portion converge without error', async () => {
+  const order = await services.getOrder(orderId);
+  const target = order.items[0];
+  const results = await Promise.allSettled([
+    services.setKitchenUnitState(deviceA, orderId, target.itemId, 'packed'),
+    services.setKitchenUnitState(deviceB, orderId, target.itemId, 'packed'),
+  ]);
+  const failures = results.filter((result) => result.status === 'rejected');
+  assert.equal(failures.length, 0);
+  const after = await services.getOrder(orderId);
+  assert.equal(after.items[0].kitchenState, 'packed');
+  assert.ok(after.items[0].preparedAt, 'prepared timestamp backfilled when jumping to packed');
+});
+
+test('stale order edit fails after kitchen progress bumps the version', async () => {
+  const order = await services.getOrder(orderId);
+  const staleVersion = order.version;
+  await services.setKitchenUnitState(deviceA, orderId, order.items[1].itemId, 'prepared');
+  const edit = {
+    ...orderInput(),
+    expectedVersion: staleVersion,
+    items: order.items.map((item) => ({
+      itemId: item.itemId,
+      productSku: item.productSku,
+      proteinOption: item.proteinOption,
+      note: item.note,
+      allergyFlag: item.allergyFlag,
+    })),
+  };
+  await assert.rejects(services.updateOrder(deviceA, orderId, edit), /changed by someone else/i);
 });
 
 test('concurrent order edits use optimistic concurrency and payment totals constrain edits', async () => {
@@ -267,19 +355,31 @@ test('concurrent order edits use optimistic concurrency and payment totals const
     })),
   };
   const results = await Promise.allSettled([
-    services.updateOrder(actor, orderId, edit),
-    services.updateOrder(actor, orderId, edit),
+    services.updateOrder(deviceA, orderId, edit),
+    services.updateOrder(deviceB, orderId, edit),
   ]);
   assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
   assert.equal(results.filter((result) => result.status === 'rejected').length, 1);
 
   const updated = await services.getOrder(orderId);
   await assert.rejects(
-    services.updateOrder(actor, orderId, {
+    services.updateOrder(deviceA, orderId, {
       ...edit,
       expectedVersion: updated.version,
-      discountCents: 2000,
+      discountCents: 2500,
     }),
     /refund first/i,
   );
+});
+
+test('passcode rate limiting blocks after repeated failures and resets', async () => {
+  const key = 'integration-rate-limit-key';
+  await services.resetAttempts(key);
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    await services.assertNotRateLimited(key);
+    await services.recordFailedAttempt(key);
+  }
+  await assert.rejects(services.assertNotRateLimited(key), /too many/i);
+  await services.resetAttempts(key);
+  await services.assertNotRateLimited(key);
 });

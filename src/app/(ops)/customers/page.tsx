@@ -9,7 +9,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { getServerEnv } from '@/lib/env';
 import { formatPhone } from '@/lib/labels';
-import { requireActor } from '@/server/auth/session';
+import { requireSession } from '@/server/session';
 import { listCustomers } from '@/server/services/customers';
 
 export const metadata: Metadata = { title: 'Customers' };
@@ -20,7 +20,7 @@ export default async function CustomersPage({
 }: {
   searchParams: Promise<{ q?: string }>;
 }) {
-  const actor = await requireActor(['owner', 'operator', 'driver']);
+  await requireSession();
   const params = await searchParams;
   const query = params.q ?? '';
   if (!getServerEnv().MONGODB_URI) {
@@ -36,7 +36,6 @@ export default async function CustomersPage({
     );
   }
   const customers = await listCustomers(query);
-  const canWrite = actor.roles.some((role) => role === 'owner' || role === 'operator');
 
   return (
     <div>
@@ -58,14 +57,12 @@ export default async function CustomersPage({
             Search
           </Button>
         </form>
-        {canWrite ? (
-          <Button asChild className="h-12 rounded-xl font-black">
-            <Link href="/customers/new">
-              <Plus className="size-4" aria-hidden />
-              New customer
-            </Link>
-          </Button>
-        ) : null}
+        <Button asChild className="h-12 rounded-xl font-black">
+          <Link href="/customers/new">
+            <Plus className="size-4" aria-hidden />
+            New customer
+          </Link>
+        </Button>
       </div>
 
       <div className="grid gap-3">

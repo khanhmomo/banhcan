@@ -19,21 +19,6 @@ const addressSchema = {
 };
 
 export const collectionValidators: Record<string, Validator> = {
-  users: {
-    $jsonSchema: {
-      bsonType: 'object',
-      required: ['emailNormalized', 'displayName', 'roles', 'active', 'createdAt', 'updatedAt'],
-      properties: {
-        emailNormalized: { bsonType: 'string' },
-        displayName: { bsonType: 'string' },
-        roles: { bsonType: 'array', items: { enum: ['owner', 'operator', 'driver'] } },
-        active: { bsonType: 'bool' },
-        createdAt: { bsonType: 'date' },
-        updatedAt: { bsonType: 'date' },
-        lastSignInAt: { bsonType: 'date' },
-      },
-    },
-  },
   customers: {
     $jsonSchema: {
       bsonType: 'object',
@@ -211,17 +196,27 @@ export const collectionValidators: Record<string, Validator> = {
   auditEvents: {
     $jsonSchema: {
       bsonType: 'object',
-      required: ['actorId', 'action', 'entityType', 'entityId', 'timestamp', 'changedFields'],
+      required: ['actor', 'action', 'entityType', 'entityId', 'timestamp', 'changedFields'],
       properties: {
-        actorId: { bsonType: 'string' },
+        actor: { bsonType: 'string' },
         action: { bsonType: 'string' },
         entityType: {
-          enum: ['user', 'customer', 'product', 'order', 'paymentEvent', 'trip', 'settings'],
+          enum: ['customer', 'product', 'order', 'paymentEvent', 'trip', 'settings'],
         },
         entityId: { bsonType: 'string' },
         timestamp: { bsonType: 'date' },
         changedFields: { bsonType: 'array', items: { bsonType: 'string' } },
         requestId: { bsonType: 'string' },
+      },
+    },
+  },
+  rateLimits: {
+    $jsonSchema: {
+      bsonType: 'object',
+      required: ['count', 'windowStart'],
+      properties: {
+        count: { bsonType: 'int', minimum: 0 },
+        windowStart: { bsonType: 'date' },
       },
     },
   },
@@ -235,17 +230,9 @@ export const collectionValidators: Record<string, Validator> = {
   trips: {
     $jsonSchema: {
       bsonType: 'object',
-      required: [
-        'driverId',
-        'businessDate',
-        'status',
-        'stops',
-        'version',
-        'createdAt',
-        'updatedAt',
-      ],
+      required: ['device', 'businessDate', 'status', 'stops', 'version', 'createdAt', 'updatedAt'],
       properties: {
-        driverId: { bsonType: 'objectId' },
+        device: { bsonType: 'string' },
         businessDate: { bsonType: 'string' },
         status: { enum: ['planning', 'active', 'returning', 'closed'] },
         activeKey: { bsonType: 'string' },
@@ -283,7 +270,6 @@ export async function migrateDatabase(db: Db) {
   }
 
   await Promise.all([
-    db.collection('users').createIndex({ emailNormalized: 1 }, { unique: true }),
     db.collection('customers').createIndex({ searchNormalized: 1 }),
     db.collection('customers').createIndex({ phoneE164: 1 }),
     db
@@ -305,11 +291,11 @@ export async function migrateDatabase(db: Db) {
     db.collection('paymentEvents').createIndex({ receivedAt: -1, method: 1 }),
     db.collection('auditEvents').createIndex({ entityType: 1, entityId: 1, timestamp: -1 }),
     db.collection('auditEvents').createIndex({ timestamp: -1 }),
-    db.collection('trips').createIndex({ driverId: 1, status: 1 }),
+    db.collection('trips').createIndex({ device: 1, status: 1 }),
     db
       .collection('trips')
       .createIndex(
-        { driverId: 1, activeKey: 1 },
+        { device: 1, activeKey: 1 },
         { unique: true, partialFilterExpression: { activeKey: { $type: 'string' } } },
       ),
   ]);

@@ -5,7 +5,7 @@ import { KitchenBoard, type KitchenUnit } from '@/components/operations/kitchen-
 import { MetricCard } from '@/components/operations/metric-card';
 import { PageHeader } from '@/components/operations/page-header';
 import { getServerEnv } from '@/lib/env';
-import { requireActor } from '@/server/auth/session';
+import { requireSession } from '@/server/session';
 import { resolveBusinessDateParam } from '@/server/business-date';
 import { listOrdersWithPayments } from '@/server/services/orders';
 
@@ -17,7 +17,7 @@ export default async function KitchenPage({
 }: {
   searchParams: Promise<{ date?: string }>;
 }) {
-  await requireActor(['owner', 'operator', 'driver']);
+  await requireSession();
   const params = await searchParams;
   const date = resolveBusinessDateParam(params.date);
   if (!getServerEnv().MONGODB_URI) {

@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { getServerEnv } from '@/lib/env';
 import { formatCents } from '@/lib/money';
 import { formatDateTime, METHOD_LABELS } from '@/lib/labels';
-import { requireActor } from '@/server/auth/session';
+import { requireSession } from '@/server/session';
 import { resolveBusinessDateParam } from '@/server/business-date';
 import { dailyReport } from '@/server/services/reports';
 
@@ -19,7 +19,7 @@ export default async function ReportsPage({
 }: {
   searchParams: Promise<{ date?: string }>;
 }) {
-  await requireActor(['owner', 'operator']);
+  await requireSession();
   const params = await searchParams;
   const date = resolveBusinessDateParam(params.date);
   if (!getServerEnv().MONGODB_URI) {

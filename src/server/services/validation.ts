@@ -131,5 +131,5 @@ export const refundInputSchema = z.object({
   method: z.enum(['cash', 'zelle', 'venmo', 'other']),
   idempotencyKey: z.string().trim().min(8).max(120),
   reason: z.string().trim().min(3).max(300),
-  reversesId: objectIdSchema.optional(),
+  reversesId: objectIdSchema,
 });

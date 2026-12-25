@@ -15,39 +15,66 @@ import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 
 const inputClass = 'h-12 rounded-xl bg-background text-base';
+const selectClass =
+  'flex h-12 w-full rounded-xl border border-input bg-background px-3 text-base font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring';
+
+const METHODS = ['cash', 'zelle', 'venmo', 'other'] as const;
+
+type RefundTarget = {
+  receiptId: string;
+  method: (typeof METHODS)[number];
+  refundableCents: number;
+};
 
 export function PaymentPanel({
   orderId,
   payments,
   totalCents,
   paidCents,
-  canRefund,
   disabled,
 }: {
   orderId: string;
   payments: PaymentDto[];
   totalCents: number;
   paidCents: number;
-  canRefund: boolean;
   disabled: boolean;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState('');
   const [amount, setAmount] = useState('');
-  const [method, setMethod] = useState<'cash' | 'zelle' | 'venmo' | 'other'>('cash');
-  const [refundOpen, setRefundOpen] = useState(false);
+  const [method, setMethod] = useState<(typeof METHODS)[number]>('cash');
+  const [refundTarget, setRefundTarget] = useState<RefundTarget | null>(null);
   const [refundAmount, setRefundAmount] = useState('');
+  const [refundMethod, setRefundMethod] = useState<(typeof METHODS)[number]>('cash');
   const [refundReason, setRefundReason] = useState('');
   const receiptKey = useRef(crypto.randomUUID());
   const refundKey = useRef(crypto.randomUUID());
 
   const balance = totalCents - paidCents;
+  const refundedAgainst = new Map<string, number>();
+  for (const payment of payments) {
+    if (payment.kind === 'refund' && payment.reversesId) {
+      refundedAgainst.set(
+        payment.reversesId,
+        (refundedAgainst.get(payment.reversesId) ?? 0) + payment.cents,
+      );
+    }
+  }
 
   function parseCents(value: string) {
     const parsed = Number.parseFloat(value);
     if (!Number.isFinite(parsed) || parsed <= 0) return 0;
     return Math.round(parsed * 100);
+  }
+
+  function openRefund(receipt: PaymentDto) {
+    const refundable = receipt.cents - (refundedAgainst.get(receipt.id) ?? 0);
+    setRefundTarget({ receiptId: receipt.id, method: receipt.method, refundableCents: refundable });
+    setRefundAmount((refundable / 100).toFixed(2));
+    setRefundMethod(receipt.method);
+    setRefundReason('');
+    setError('');
   }
 
   function submitReceipt() {
@@ -76,6 +103,7 @@ export function PaymentPanel({
 
   function submitRefund() {
     setError('');
+    if (!refundTarget) return;
     const cents = parseCents(refundAmount);
     if (!cents || !refundReason.trim()) {
       setError('Refunds require an amount and a reason');
@@ -85,8 +113,9 @@ export function PaymentPanel({
       const result = await recordRefundAction({
         orderId,
         amountCents: cents,
-        method: 'cash',
+        method: refundMethod,
         reason: refundReason,
+        reversesId: refundTarget.receiptId,
         idempotencyKey: refundKey.current,
       });
       if (!result.ok) {
@@ -94,9 +123,9 @@ export function PaymentPanel({
         return;
       }
       refundKey.current = crypto.randomUUID();
+      setRefundTarget(null);
       setRefundAmount('');
       setRefundReason('');
-      setRefundOpen(false);
       router.refresh();
     });
   }
@@ -133,38 +162,122 @@ export function PaymentPanel({
 
         {payments.length ? (
           <ul className="grid gap-2">
-            {payments.map((payment) => (
-              <li
-                key={payment.id}
-                className="flex items-center justify-between gap-3 rounded-xl border border-border px-4 py-2.5 text-sm"
-              >
-                <div className="min-w-0">
-                  <p className="font-bold">
-                    {payment.kind === 'refund' ? 'Refund' : METHOD_LABELS[payment.method]} ·{' '}
-                    {formatDateTime(payment.receivedAt)}
-                  </p>
-                  {payment.reason ? (
-                    <p className="truncate text-xs text-muted-foreground">{payment.reason}</p>
-                  ) : null}
-                  {payment.note ? (
-                    <p className="truncate text-xs text-muted-foreground">{payment.note}</p>
-                  ) : null}
-                </div>
-                <span
-                  className={cn(
-                    'font-black',
-                    payment.kind === 'refund' ? 'text-destructive' : 'text-foreground',
-                  )}
+            {payments.map((payment) => {
+              const refundable =
+                payment.kind === 'receipt'
+                  ? payment.cents - (refundedAgainst.get(payment.id) ?? 0)
+                  : 0;
+              return (
+                <li
+                  key={payment.id}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-border px-4 py-2.5 text-sm"
                 >
-                  {payment.kind === 'refund' ? '−' : ''}
-                  {formatCents(payment.cents)}
-                </span>
-              </li>
-            ))}
+                  <div className="min-w-0">
+                    <p className="font-bold">
+                      {payment.kind === 'refund' ? 'Refund' : METHOD_LABELS[payment.method]} ·{' '}
+                      {formatDateTime(payment.receivedAt)}
+                      {payment.kind === 'refund' ? ` via ${METHOD_LABELS[payment.method]}` : ''}
+                    </p>
+                    {payment.reason ? (
+                      <p className="truncate text-xs text-muted-foreground">{payment.reason}</p>
+                    ) : null}
+                    {payment.note ? (
+                      <p className="truncate text-xs text-muted-foreground">{payment.note}</p>
+                    ) : null}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    {payment.kind === 'receipt' && refundable > 0 && !disabled ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-9 rounded-lg px-2.5 text-xs font-bold text-destructive"
+                        onClick={() => openRefund(payment)}
+                      >
+                        Refund
+                      </Button>
+                    ) : null}
+                    <span
+                      className={cn(
+                        'font-black',
+                        payment.kind === 'refund' ? 'text-destructive' : 'text-foreground',
+                      )}
+                    >
+                      {payment.kind === 'refund' ? '−' : ''}
+                      {formatCents(payment.cents)}
+                    </span>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         ) : (
           <p className="text-sm text-muted-foreground">No payments recorded yet.</p>
         )}
+
+        {refundTarget ? (
+          <div className="grid gap-3 rounded-2xl border border-destructive/30 bg-destructive/5 p-4">
+            <p className="text-sm font-black">
+              Refund {METHOD_LABELS[refundTarget.method]} payment · up to{' '}
+              {formatCents(refundTarget.refundableCents)}
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="grid gap-1 text-sm font-bold">
+                Refund amount ($)
+                <Input
+                  value={refundAmount}
+                  onChange={(event) => setRefundAmount(event.target.value)}
+                  className={inputClass}
+                  inputMode="decimal"
+                />
+              </label>
+              <label className="grid gap-1 text-sm font-bold">
+                Refund method
+                <select
+                  value={refundMethod}
+                  onChange={(event) =>
+                    setRefundMethod(event.target.value as (typeof METHODS)[number])
+                  }
+                  className={selectClass}
+                >
+                  {METHODS.map((next) => (
+                    <option key={next} value={next}>
+                      {METHOD_LABELS[next]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <label className="grid gap-1 text-sm font-bold">
+              Reason (required)
+              <Input
+                value={refundReason}
+                onChange={(event) => setRefundReason(event.target.value)}
+                className={inputClass}
+                placeholder="Why is this refund being issued?"
+              />
+            </label>
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                variant="destructive"
+                className="h-11 rounded-xl font-bold"
+                disabled={pending}
+                onClick={submitRefund}
+              >
+                Confirm refund
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 rounded-xl font-bold"
+                onClick={() => setRefundTarget(null)}
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ) : null}
 
         {!disabled && balance > 0 ? (
           <div className="grid gap-3 rounded-2xl border border-border bg-muted/30 p-4">
@@ -189,7 +302,7 @@ export function PaymentPanel({
               </Button>
             </div>
             <div className="grid grid-cols-4 gap-1.5">
-              {(['cash', 'zelle', 'venmo', 'other'] as const).map((next) => (
+              {METHODS.map((next) => (
                 <Button
                   key={next}
                   type="button"
@@ -209,60 +322,6 @@ export function PaymentPanel({
             >
               {pending ? 'Recording…' : 'Record payment'}
             </Button>
-          </div>
-        ) : null}
-
-        {canRefund && paidCents > 0 ? (
-          <div>
-            {!refundOpen ? (
-              <Button
-                type="button"
-                variant="outline"
-                className="h-11 rounded-xl text-sm font-bold text-destructive"
-                onClick={() => setRefundOpen(true)}
-              >
-                Issue refund
-              </Button>
-            ) : (
-              <div className="grid gap-3 rounded-2xl border border-destructive/30 bg-destructive/5 p-4">
-                <label className="grid gap-1 text-sm font-bold">
-                  Refund amount ($)
-                  <Input
-                    value={refundAmount}
-                    onChange={(event) => setRefundAmount(event.target.value)}
-                    className={inputClass}
-                    inputMode="decimal"
-                  />
-                </label>
-                <label className="grid gap-1 text-sm font-bold">
-                  Reason (required)
-                  <Input
-                    value={refundReason}
-                    onChange={(event) => setRefundReason(event.target.value)}
-                    className={inputClass}
-                  />
-                </label>
-                <div className="flex gap-2">
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    className="h-11 rounded-xl font-bold"
-                    disabled={pending}
-                    onClick={submitRefund}
-                  >
-                    Confirm refund
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="h-11 rounded-xl font-bold"
-                    onClick={() => setRefundOpen(false)}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </div>
-            )}
           </div>
         ) : null}
 

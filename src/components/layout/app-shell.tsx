@@ -8,7 +8,7 @@ import { LogOut, TriangleAlert } from 'lucide-react';
 import { operationsNavItems } from '@/config/navigation';
 import { businessDate } from '@/domain/operations';
 import { cn } from '@/lib/utils';
-import { signOutAction } from '@/server/auth/actions';
+import { lockDevice } from '@/server/auth-actions';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
@@ -18,12 +18,6 @@ export type ShellIntegrationStatus = {
   mapsServer: boolean;
   mapsBrowser: boolean;
   timeZone: string;
-};
-
-export type ShellUser = {
-  displayName: string;
-  email: string;
-  roles: string[];
 };
 
 function isActive(pathname: string, href: string) {
@@ -98,18 +92,15 @@ function BusinessDateControl() {
   );
 }
 
-function UserCard({ user }: { user: ShellUser }) {
+function DeviceCard({ deviceLabel }: { deviceLabel: string }) {
   return (
     <section className="rounded-2xl border border-border bg-card p-4">
-      <p className="truncate text-sm font-black text-foreground">{user.displayName}</p>
-      <p className="truncate text-xs text-muted-foreground">{user.email}</p>
-      <p className="mt-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-        {user.roles.join(' · ')}
-      </p>
-      <form action={signOutAction} className="mt-3">
+      <p className="truncate text-sm font-black text-foreground">{deviceLabel}</p>
+      <p className="text-xs text-muted-foreground">Authorized shared device</p>
+      <form action={lockDevice} className="mt-3">
         <Button type="submit" variant="outline" size="sm" className="h-10 w-full rounded-xl">
           <LogOut className="size-4" aria-hidden />
-          Sign out
+          Lock device
         </Button>
       </form>
     </section>
@@ -126,7 +117,7 @@ function ConfigurationWarning({ status }: { status: ShellIntegrationStatus }) {
           <h2 className="font-black">Configuration incomplete</h2>
           <p className="mt-1 leading-5 text-muted-foreground">
             {!status.database ? 'MongoDB is not configured. ' : ''}
-            {!status.auth ? 'Google sign-in is not configured. ' : ''}
+            {!status.auth ? 'Access control (passcode) is not configured. ' : ''}
             Operations fail closed until the owner completes setup.
           </p>
         </div>
@@ -137,11 +128,11 @@ function ConfigurationWarning({ status }: { status: ShellIntegrationStatus }) {
 
 export function AppShell({
   children,
-  user,
+  deviceLabel,
   integrationStatus,
 }: {
   children: React.ReactNode;
-  user: ShellUser;
+  deviceLabel: string;
   integrationStatus: ShellIntegrationStatus;
 }) {
   const pathname = usePathname();
@@ -182,7 +173,7 @@ export function AppShell({
           </nav>
           <div className="mt-auto grid gap-3">
             <ConfigurationWarning status={integrationStatus} />
-            <UserCard user={user} />
+            <DeviceCard deviceLabel={deviceLabel} />
           </div>
         </aside>
 
@@ -190,13 +181,13 @@ export function AppShell({
           <header className="sticky top-0 z-30 border-b border-border bg-background/90 px-4 py-3 backdrop-blur lg:hidden">
             <div className="flex items-center justify-between gap-3">
               <Brand />
-              <form action={signOutAction}>
+              <form action={lockDevice}>
                 <Button
                   type="submit"
                   variant="outline"
                   size="sm"
                   className="h-10 rounded-xl px-3"
-                  aria-label="Sign out"
+                  aria-label="Lock device"
                 >
                   <LogOut className="size-4" aria-hidden />
                 </Button>

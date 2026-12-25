@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { assertActorRole, type Actor } from '@/server/auth/session';
+import type { Session } from '@/server/session';
 import { getDb } from '@/server/db/mongo';
 import type { ProductDocument, ProductSku } from '@/server/db/types';
 import { writeAudit } from '@/server/services/audit';
@@ -20,8 +20,11 @@ export async function getProductsBySku() {
   return new Map(products.map((product) => [product.sku, product]));
 }
 
-export async function updateProductPrice(actor: Actor, sku: ProductSku, priceCentsInput: unknown) {
-  assertActorRole(actor, ['owner']);
+export async function updateProductPrice(
+  actor: Session,
+  sku: ProductSku,
+  priceCentsInput: unknown,
+) {
   const defaultPriceCents = centsSchema.parse(priceCentsInput);
   const now = new Date();
   const result = await (
