@@ -168,7 +168,7 @@ export function AppShell({
           orderEntryMode && 'hidden',
         )}
       >
-        <div className="grid h-14 grid-cols-5">
+        <div className="flex h-14">
           {operationsNavItems.map((item) => {
             const active = isActive(pathname, item.href);
             const Icon = item.icon;
@@ -178,7 +178,7 @@ export function AppShell({
                 href={item.href}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
-                  'flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  'flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   active ? 'text-primary' : 'text-muted-foreground',
                 )}
               >

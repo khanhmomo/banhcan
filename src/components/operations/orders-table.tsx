@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, ArrowUpDown, Search } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, MapPin, Search } from 'lucide-react';
 
 import { formatCents } from '@/lib/money';
 import { cn } from '@/lib/utils';
@@ -24,6 +24,7 @@ export type OrderRow = {
   balanceCents: number;
   windowStart?: string;
   windowEnd?: string;
+  needsAddress?: boolean;
 };
 
 type PaymentStatus = 'paid' | 'partial' | 'unpaid' | 'canceled';
@@ -374,6 +375,12 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
                     ·
                   </span>
                   <span className="text-muted-foreground capitalize">{row.fulfillment}</span>
+                  {row.needsAddress ? (
+                    <span className="flex items-center gap-0.5 font-medium text-amber-700">
+                      <MapPin className="size-3" aria-hidden />
+                      Address needed
+                    </span>
+                  ) : null}
                 </div>
               </div>
             </Link>

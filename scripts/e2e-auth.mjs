@@ -58,6 +58,12 @@ console.log('migration ok');
 
 console.log('starting dev server…');
 const server = spawn('npx', ['next', 'dev', '-p', String(PORT)], { env, stdio: 'pipe' });
+server.stdout.on(
+  'data',
+  (chunk) => process.env.E2E_DEBUG && process.stdout.write(`[server] ${chunk}`),
+);
+server.stderr.on('data', (chunk) => process.stdout.write(`[server-err] ${chunk}`));
+server.on('exit', (code) => console.log(`server exited with code ${code}`));
 server.stderr.on('data', () => {});
 let serverExited = false;
 server.on('exit', () => {
@@ -100,10 +106,6 @@ try {
   await page.goto(`${BASE}/customers/new`);
   await page.getByLabel('Name').fill('E2E Test Customer');
   await page.getByLabel('Phone').fill('7135550182');
-  await page.getByRole('button', { name: 'Add address' }).click();
-  await page.getByLabel('Street address').fill('1000 E2E Street');
-  await page.getByLabel('City').first().fill('Houston');
-  await page.getByLabel('ZIP').fill('77002');
   await page.getByRole('button', { name: 'Create customer' }).click();
   await page.waitForURL(/\/customers\/[a-f\d]{24}/, { timeout: 60000 });
   check(/\/customers\/[a-f\d]{24}/.test(page.url()), 'customer created with detail page');
@@ -116,6 +118,7 @@ try {
     .getByRole('button', { name: /E2E Test Customer/ })
     .first()
     .click();
+  await page.getByLabel('Delivery address').fill('1000 E2E Street, Houston, TX 77002');
   await page.getByRole('button', { name: 'Add one Party Tray' }).click();
   await page.getByRole('button', { name: 'Add one Individual Portion' }).click();
   await page.getByRole('button', { name: 'Portion 1 details' }).click();
@@ -154,6 +157,70 @@ try {
     (await page.getByRole('button', { name: 'Prepare', exact: true }).count()) >= 1,
     'other portion still pending after first packed (independent states)',
   );
+
+  console.log('6b. unresolved location order → warning → resolution');
+  await page.goto(`${BASE}/orders/new`);
+  await page.getByLabel('Search customers').fill('E2E');
+  await page
+    .getByRole('button', { name: /E2E Test Customer/ })
+    .first()
+    .click();
+  await page.getByLabel('Delivery address').fill('Nhà của Kha');
+  await page.waitForTimeout(400);
+  check(
+    await page.getByText(/Not a recognized address/).isVisible(),
+    'unresolved interpretation hint shown during entry',
+  );
+  await page.getByRole('button', { name: 'Add one Individual Portion' }).click();
+  await page.locator('button:visible', { hasText: 'Create order' }).first().click();
+  await page.waitForURL(/\/orders\/[a-f\d]{24}/, { timeout: 60000 });
+  check(
+    await page
+      .getByText(/Address required/)
+      .first()
+      .isVisible(),
+    'unresolved order flagged with Address required',
+  );
+
+  await page.getByRole('button', { name: 'Resolve location' }).click();
+  await page
+    .getByLabel('Resolve location text')
+    .fill(
+      'https://www.google.com/maps/place/Nha+cua+Kha/@29.76,-95.36,17z/data=!3m1!4b1!4m2!3m1!1sChIJd8BlQ2bQI4cRLm2VnKjVk3M',
+    );
+  await page.getByLabel('Save to Address Book as').fill('Nhà của Kha');
+  await page.getByRole('button', { name: 'Save resolution' }).click();
+  await page.getByText('Confirmed for delivery').waitFor({ timeout: 60000 });
+  check(true, 'location resolved with maps link and confirmed for delivery');
+  check(
+    await page.getByRole('link', { name: /Open in Google Maps/ }).isVisible(),
+    'google maps link available on order',
+  );
+
+  console.log('6c. saved location auto-links on next order');
+  await page.goto(`${BASE}/orders/new`);
+  await page.getByLabel('Search customers').fill('E2E');
+  await page
+    .getByRole('button', { name: /E2E Test Customer/ })
+    .first()
+    .click();
+  await page.getByLabel('Delivery address').fill('nha cua kha');
+  await page.waitForTimeout(700);
+  const suggestion = page.getByRole('option', { name: /Nhà của Kha/ });
+  check(
+    await suggestion.first().isVisible(),
+    'accent-insensitive saved location suggestion appears',
+  );
+  await suggestion.first().click();
+  check(
+    await page.getByText('Linked to a saved location').isVisible(),
+    'selecting suggestion links the saved location',
+  );
+
+  console.log('6d. address book management');
+  await page.goto(`${BASE}/locations`);
+  await page.getByText('Nhà của Kha').first().waitFor({ timeout: 60000 });
+  check(true, 'resolved location appears in Address Book');
 
   console.log('7. reports show real receipts');
   await page.goto(`${BASE}/reports`);

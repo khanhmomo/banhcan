@@ -65,8 +65,9 @@ export const orderInputSchema = z
     creationIdempotencyKey: z.string().trim().min(8).max(120).optional(),
     businessDate: z.string().refine(isBusinessDate, 'Invalid business date'),
     fulfillment: z.enum(['delivery', 'pickup']),
-    savedAddressId: z.string().optional(),
-    address: addressInputSchema.optional(),
+    locationText: z.string().trim().max(500).default(''),
+    locationId: objectIdSchema.optional(),
+    unit: z.string().trim().max(120).default(''),
     requestedWindowStart: localTimeSchema.optional(),
     requestedWindowEnd: localTimeSchema.optional(),
     deliveryInstructions: z.string().trim().max(800).default(''),
@@ -85,11 +86,11 @@ export const orderInputSchema = z
       .optional(),
   })
   .superRefine((value, context) => {
-    if (value.fulfillment === 'delivery' && !value.savedAddressId && !value.address) {
+    if (value.fulfillment === 'delivery' && !value.locationText && !value.locationId) {
       context.addIssue({
         code: 'custom',
-        path: ['address'],
-        message: 'Delivery requires an address',
+        path: ['locationText'],
+        message: 'Delivery requires a location',
       });
     }
     if (Boolean(value.requestedWindowStart) !== Boolean(value.requestedWindowEnd)) {

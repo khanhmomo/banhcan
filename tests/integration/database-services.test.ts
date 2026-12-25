@@ -33,15 +33,8 @@ function orderInput(creationIdempotencyKey = crypto.randomUUID()) {
     creationIdempotencyKey,
     businessDate,
     fulfillment: 'delivery' as const,
-    address: {
-      label: 'Home',
-      line1: '1000 Test Street',
-      unit: '',
-      city: 'Houston',
-      state: 'TX',
-      postalCode: '77000',
-      notes: 'Test gate notes',
-    },
+    locationText: '1000 Test Street, Houston, TX 77000',
+    unit: '',
     deliveryInstructions: 'Leave at door',
     customerNotes: 'Test order',
     items: [

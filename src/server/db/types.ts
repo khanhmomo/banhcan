@@ -62,6 +62,48 @@ export type CustomerSnapshot = {
 
 export type AddressSnapshot = Omit<CustomerAddress, 'id'>;
 
+export type LocationResolution = 'saved' | 'link' | 'street' | 'unresolved';
+
+/**
+ * Point-in-time location capture embedded in an order. The original
+ * user-entered text is always preserved; verification metadata is added
+ * as the location gets resolved. Never mutated by Address Book updates.
+ */
+export type LocationSnapshot = {
+  text: string;
+  locationId?: ObjectId;
+  resolution: LocationResolution;
+  formattedAddress?: string;
+  googleMapsUrl?: string;
+  placeId?: string;
+  lat?: number;
+  lng?: number;
+  verified: boolean;
+  unit?: string;
+  resolvedAt?: Date;
+};
+
+export type LocationVerification = 'unverified' | 'manual' | 'verified';
+
+export type LocationDocument = {
+  _id: ObjectId;
+  displayName: string;
+  aliases: string[];
+  normalizedNames: string[];
+  originalText: string;
+  formattedAddress?: string;
+  googleMapsUrl?: string;
+  placeId?: string;
+  lat?: number;
+  lng?: number;
+  verification: LocationVerification;
+  deliveryInstructions?: string;
+  archivedAt?: Date;
+  version: number;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
 export type RequestedWindow = {
   startUtc: Date;
   endUtc: Date;
@@ -78,6 +120,7 @@ export type OrderDocument = {
   customerSnapshot: CustomerSnapshot;
   fulfillment: Fulfillment;
   addressSnapshot?: AddressSnapshot;
+  locationSnapshot?: LocationSnapshot;
   requestedWindow?: RequestedWindow;
   deliveryInstructions: string;
   customerNotes: string;
@@ -118,7 +161,7 @@ export type AuditEventDocument = {
   _id: ObjectId;
   actor: string;
   action: string;
-  entityType: 'customer' | 'product' | 'order' | 'paymentEvent' | 'trip' | 'settings';
+  entityType: 'customer' | 'product' | 'order' | 'paymentEvent' | 'trip' | 'settings' | 'location';
   entityId: string;
   timestamp: Date;
   changedFields: string[];

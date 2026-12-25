@@ -104,6 +104,23 @@ export const collectionValidators: Record<string, Validator> = {
             notes: { bsonType: 'string' },
           },
         },
+        locationSnapshot: {
+          bsonType: 'object',
+          required: ['text', 'resolution', 'verified'],
+          properties: {
+            text: { bsonType: 'string' },
+            locationId: { bsonType: 'objectId' },
+            resolution: { enum: ['saved', 'link', 'street', 'unresolved'] },
+            formattedAddress: { bsonType: 'string' },
+            googleMapsUrl: { bsonType: 'string' },
+            placeId: { bsonType: 'string' },
+            lat: { bsonType: 'double' },
+            lng: { bsonType: 'double' },
+            verified: { bsonType: 'bool' },
+            unit: { bsonType: 'string' },
+            resolvedAt: { bsonType: 'date' },
+          },
+        },
         requestedWindow: {
           bsonType: 'object',
           required: ['startUtc', 'endUtc', 'startLocal', 'endLocal'],
@@ -201,7 +218,7 @@ export const collectionValidators: Record<string, Validator> = {
         actor: { bsonType: 'string' },
         action: { bsonType: 'string' },
         entityType: {
-          enum: ['customer', 'product', 'order', 'paymentEvent', 'trip', 'settings'],
+          enum: ['customer', 'product', 'order', 'paymentEvent', 'trip', 'settings', 'location'],
         },
         entityId: { bsonType: 'string' },
         timestamp: { bsonType: 'date' },
@@ -237,6 +254,39 @@ export const collectionValidators: Record<string, Validator> = {
         status: { enum: ['planning', 'active', 'returning', 'closed'] },
         activeKey: { bsonType: 'string' },
         stops: { bsonType: 'array' },
+        version: { bsonType: 'int' },
+        createdAt: { bsonType: 'date' },
+        updatedAt: { bsonType: 'date' },
+      },
+    },
+  },
+
+  locations: {
+    $jsonSchema: {
+      bsonType: 'object',
+      required: [
+        'displayName',
+        'aliases',
+        'normalizedNames',
+        'originalText',
+        'verification',
+        'version',
+        'createdAt',
+        'updatedAt',
+      ],
+      properties: {
+        displayName: { bsonType: 'string' },
+        aliases: { bsonType: 'array', items: { bsonType: 'string' } },
+        normalizedNames: { bsonType: 'array', items: { bsonType: 'string' } },
+        originalText: { bsonType: 'string' },
+        formattedAddress: { bsonType: 'string' },
+        googleMapsUrl: { bsonType: 'string' },
+        placeId: { bsonType: 'string' },
+        lat: { bsonType: 'double' },
+        lng: { bsonType: 'double' },
+        verification: { enum: ['unverified', 'manual', 'verified'] },
+        deliveryInstructions: { bsonType: 'string' },
+        archivedAt: { bsonType: 'date' },
         version: { bsonType: 'int' },
         createdAt: { bsonType: 'date' },
         updatedAt: { bsonType: 'date' },
@@ -298,6 +348,9 @@ export async function migrateDatabase(db: Db) {
         { device: 1, activeKey: 1 },
         { unique: true, partialFilterExpression: { activeKey: { $type: 'string' } } },
       ),
+    db.collection('locations').createIndex({ normalizedNames: 1 }),
+    db.collection('locations').createIndex({ displayName: 1 }),
+    db.collection('locations').createIndex({ archivedAt: 1 }),
   ]);
 
   const now = new Date();

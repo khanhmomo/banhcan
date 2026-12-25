@@ -193,6 +193,7 @@ type OrderSpec = {
   notes?: string;
   cancel?: boolean;
   dayOffset?: number;
+  locationText?: string;
 };
 
 // 26 orders for a realistic busy day plus historical orders for trends.
@@ -449,6 +450,39 @@ const specs: OrderSpec[] = [
   },
   // Future order outstanding for a later date.
   { customer: 4, items: [tray(), tray()], paidRatio: 0.25, payMethod: 'zelle', dayOffset: 2 },
+  // Location variety for visual QA: saved auto-link, unverified saved, unresolved nickname.
+  {
+    customer: 0,
+    items: [tray()],
+    paidRatio: 1,
+    payMethod: 'cash',
+    packedCount: 1,
+    locationText: 'cho tan binh',
+    windowStart: '11:45',
+    windowEnd: '12:15',
+  },
+  {
+    customer: 1,
+    items: [portion(), portion()],
+    paidRatio: 0,
+    packedCount: 2,
+    locationText: 'Nhà của Kha',
+    windowStart: '12:15',
+    windowEnd: '12:45',
+  },
+  {
+    customer: 2,
+    items: [
+      tray(),
+      portion({ proteinOption: 'no_shrimp', note: 'No shrimp — allergy', allergyFlag: true }),
+    ],
+    paidRatio: 0,
+    packedCount: 2,
+    locationText: 'Nhà chị Hạnh',
+    windowStart: '13:00',
+    windowEnd: '13:30',
+    instructions: 'Call when close',
+  },
 ];
 
 async function main() {
@@ -472,6 +506,27 @@ async function main() {
   }
   console.log(`seeded ${customerIds.length} customers`);
 
+  // Address Book entries: a verified market with Vietnamese aliases and a
+  // manually confirmed home — order locationText below auto-links to these.
+  const locationsSvc = await import('../src/server/services/locations.ts');
+  await locationsSvc.createLocation(device, {
+    displayName: 'Chợ Tân Bình',
+    aliases: ['Cho Tan Binh', 'Chợ TB'],
+    originalText: '8200 Broadway St, Houston 77061',
+    formattedAddress: '8200 Broadway St, Houston, TX 77061, USA',
+    googleMapsUrl:
+      'https://www.google.com/maps/place/8200+Broadway+St/@29.6547,-95.2855,17z/data=!3m1!4b1!4m2!3m1!1sChIJd8BlQ2bQI4cRLm2VnKjVk3M',
+    verification: 'manual',
+    deliveryInstructions: 'Back entrance after 10am',
+  });
+  await locationsSvc.createLocation(device, {
+    displayName: 'Nhà của Kha',
+    aliases: ['nha kha'],
+    originalText: '12345 Example Lane, Houston',
+    verification: 'unverified',
+  });
+  console.log('seeded address book');
+
   const prices: Record<'TRAY' | 'INDIVIDUAL', number> = { TRAY: 6000, INDIVIDUAL: 1500 };
   let count = 0;
   for (const spec of specs) {
@@ -488,20 +543,14 @@ async function main() {
       creationIdempotencyKey: randomUUID(),
       businessDate: date,
       fulfillment,
-      address:
-        fulfillment === 'delivery' && homeAddress
-          ? { ...homeAddress }
-          : fulfillment === 'delivery'
-            ? {
-                label: 'Home',
-                line1: '1000 Seed Street',
-                unit: '',
-                city: 'Houston',
-                state: 'TX',
-                postalCode: '77000',
-                notes: '',
-              }
-            : undefined,
+      locationText:
+        fulfillment === 'delivery'
+          ? (spec.locationText ??
+            (homeAddress
+              ? `${homeAddress.line1}${homeAddress.unit ? ` ${homeAddress.unit}` : ''}, ${homeAddress.city}, ${homeAddress.state} ${homeAddress.postalCode}`
+              : '1000 Seed Street, Houston, TX 77000'))
+          : '',
+      unit: '',
       requestedWindowStart: spec.windowStart,
       requestedWindowEnd: spec.windowEnd,
       deliveryInstructions: spec.instructions ?? '',

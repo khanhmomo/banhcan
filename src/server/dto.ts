@@ -2,6 +2,7 @@ import 'server-only';
 
 import type {
   CustomerDocument,
+  LocationDocument,
   OrderDocument,
   PaymentEventDocument,
   ProductDocument,
@@ -77,6 +78,18 @@ export type OrderDto = {
     postalCode: string;
     notes: string;
   };
+  location?: {
+    text: string;
+    locationId?: string;
+    resolution: 'saved' | 'link' | 'street' | 'unresolved';
+    formattedAddress?: string;
+    googleMapsUrl?: string;
+    placeId?: string;
+    lat?: number;
+    lng?: number;
+    verified: boolean;
+    unit?: string;
+  };
   requestedWindow?: { startLocal: string; endLocal: string };
   deliveryInstructions: string;
   customerNotes: string;
@@ -108,6 +121,20 @@ export function orderDto(order: OrderDocument): OrderDto {
           state: order.addressSnapshot.state,
           postalCode: order.addressSnapshot.postalCode,
           notes: order.addressSnapshot.notes ?? '',
+        }
+      : undefined,
+    location: order.locationSnapshot
+      ? {
+          text: order.locationSnapshot.text,
+          locationId: order.locationSnapshot.locationId?.toString(),
+          resolution: order.locationSnapshot.resolution,
+          formattedAddress: order.locationSnapshot.formattedAddress,
+          googleMapsUrl: order.locationSnapshot.googleMapsUrl,
+          placeId: order.locationSnapshot.placeId,
+          lat: order.locationSnapshot.lat,
+          lng: order.locationSnapshot.lng,
+          verified: order.locationSnapshot.verified,
+          unit: order.locationSnapshot.unit,
         }
       : undefined,
     requestedWindow: order.requestedWindow
@@ -175,5 +202,43 @@ export function productDto(product: ProductDocument): ProductDto {
     sku: product.sku,
     name: product.name,
     priceCents: product.defaultPriceCents,
+  };
+}
+
+export type LocationDto = {
+  id: string;
+  displayName: string;
+  aliases: string[];
+  originalText: string;
+  formattedAddress?: string;
+  googleMapsUrl?: string;
+  placeId?: string;
+  lat?: number;
+  lng?: number;
+  verification: 'unverified' | 'manual' | 'verified';
+  deliveryInstructions?: string;
+  archivedAt?: string;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export function locationDto(location: LocationDocument): LocationDto {
+  return {
+    id: location._id.toString(),
+    displayName: location.displayName,
+    aliases: location.aliases,
+    originalText: location.originalText,
+    formattedAddress: location.formattedAddress,
+    googleMapsUrl: location.googleMapsUrl,
+    placeId: location.placeId,
+    lat: location.lat,
+    lng: location.lng,
+    verification: location.verification,
+    deliveryInstructions: location.deliveryInstructions,
+    archivedAt: location.archivedAt?.toISOString(),
+    version: location.version,
+    createdAt: location.createdAt.toISOString(),
+    updatedAt: location.updatedAt.toISOString(),
   };
 }

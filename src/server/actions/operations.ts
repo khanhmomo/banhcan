@@ -7,7 +7,20 @@ import { requireSession } from '@/server/session';
 import { createCustomer, updateCustomer } from '@/server/services/customers';
 import { ServiceError } from '@/server/services/errors';
 import { setKitchenUnitState } from '@/server/services/kitchen';
-import { cancelOrder, createOrder, duplicateOrder, updateOrder } from '@/server/services/orders';
+import {
+  adoptSavedLocation,
+  cancelOrder,
+  createOrder,
+  duplicateOrder,
+  resolveOrderLocation,
+  updateOrder,
+} from '@/server/services/orders';
+import {
+  archiveLocation,
+  createLocation,
+  unarchiveLocation,
+  updateLocation,
+} from '@/server/services/locations';
 import { recordPayment, recordRefund } from '@/server/services/payments';
 
 export type ActionResult = { ok: true; id?: string } | { ok: false; error: string };
@@ -147,4 +160,79 @@ export async function searchCustomersAction(query: string) {
   const { customerDto } = await import('@/server/dto');
   const customers = await listCustomers(query, 12);
   return customers.map(customerDto);
+}
+
+export async function resolveOrderLocationAction(
+  orderId: string,
+  input: unknown,
+): Promise<ActionResult> {
+  try {
+    const actor = await requireSession();
+    await resolveOrderLocation(actor, orderId, input);
+    refresh();
+    return { ok: true, id: orderId };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function adoptSavedLocationAction(
+  orderId: string,
+  expectedVersion: number,
+): Promise<ActionResult> {
+  try {
+    const actor = await requireSession();
+    await adoptSavedLocation(actor, orderId, { expectedVersion });
+    refresh();
+    return { ok: true, id: orderId };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function createLocationAction(input: unknown): Promise<ActionResult> {
+  try {
+    const actor = await requireSession();
+    const id = await createLocation(actor, input);
+    refresh();
+    return { ok: true, id };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function updateLocationAction(
+  locationId: string,
+  input: unknown,
+): Promise<ActionResult> {
+  try {
+    const actor = await requireSession();
+    await updateLocation(actor, locationId, input);
+    refresh();
+    return { ok: true, id: locationId };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function archiveLocationAction(locationId: string): Promise<ActionResult> {
+  try {
+    const actor = await requireSession();
+    await archiveLocation(actor, locationId);
+    refresh();
+    return { ok: true, id: locationId };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function unarchiveLocationAction(locationId: string): Promise<ActionResult> {
+  try {
+    const actor = await requireSession();
+    await unarchiveLocation(actor, locationId);
+    refresh();
+    return { ok: true, id: locationId };
+  } catch (error) {
+    return toErrorResult(error);
+  }
 }

@@ -60,6 +60,11 @@ export default async function OrdersPage({
     balanceCents: row.balanceCents,
     windowStart: row.order.requestedWindow?.startLocal,
     windowEnd: row.order.requestedWindow?.endLocal,
+    needsAddress:
+      row.order.fulfillment === 'delivery' &&
+      (!row.order.locationSnapshot ||
+        row.order.locationSnapshot.resolution === 'unresolved' ||
+        !row.order.locationSnapshot.text.trim()),
   }));
 
   return (

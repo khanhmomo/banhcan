@@ -1,11 +1,12 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { Pencil, TriangleAlert } from 'lucide-react';
+import { ExternalLink, MapPin, Pencil, TriangleAlert } from 'lucide-react';
 
 import { ConfigurationNotice } from '@/components/operations/configuration-notice';
 import { OrderActions } from '@/components/operations/forms/order-actions';
 import { PaymentPanel } from '@/components/operations/forms/payment-panel';
+import { ResolveLocationPanel } from '@/components/operations/forms/resolve-location-panel';
 import { Button } from '@/components/ui/button';
 import { getServerEnv } from '@/lib/env';
 import { formatCents } from '@/lib/money';
@@ -16,6 +17,7 @@ import { paymentDto } from '@/server/dto';
 import { ServiceError } from '@/server/services/errors';
 import { getOrder } from '@/server/services/orders';
 import { listPaymentsForOrder, netPaymentCents, orderTotalCents } from '@/server/services/payments';
+import { isRoutable } from '@/server/services/locations';
 
 export const metadata: Metadata = { title: 'Order detail' };
 export const dynamic = 'force-dynamic';
@@ -96,7 +98,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               <p className="text-muted-foreground tabular-nums">
                 {formatPhone(order.customerSnapshot.phoneE164)}
               </p>
-              {order.addressSnapshot ? (
+              {order.addressSnapshot && !order.locationSnapshot ? (
                 <p className="text-muted-foreground">
                   {order.addressSnapshot.line1}
                   {order.addressSnapshot.unit ? ` ${order.addressSnapshot.unit}` : ''},{' '}
@@ -116,6 +118,94 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               ) : null}
             </div>
           </section>
+
+          {/* Delivery location */}
+          {order.fulfillment === 'delivery' ? (
+            <section className="rounded-lg border border-border bg-card">
+              <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
+                Delivery location
+              </h2>
+              <div className="grid gap-2 px-4 py-3">
+                {order.locationSnapshot ? (
+                  <>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <MapPin className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                      <p className="min-w-0 text-sm font-medium break-words">
+                        {order.locationSnapshot.text}
+                        {order.locationSnapshot.unit ? (
+                          <span className="text-muted-foreground">
+                            {' '}
+                            · {order.locationSnapshot.unit}
+                          </span>
+                        ) : null}
+                      </p>
+                    </div>
+                    {order.locationSnapshot.formattedAddress &&
+                    order.locationSnapshot.formattedAddress !== order.locationSnapshot.text ? (
+                      <p className="text-xs text-muted-foreground">
+                        {order.locationSnapshot.formattedAddress}
+                      </p>
+                    ) : null}
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                      {isRoutable(order.locationSnapshot) ? (
+                        <span className="font-medium text-success">Confirmed for delivery</span>
+                      ) : order.locationSnapshot.resolution === 'unresolved' ? (
+                        <span className="flex items-center gap-1 font-medium text-amber-700">
+                          <TriangleAlert className="size-3.5" aria-hidden />
+                          Address required — cannot be added to a delivery trip
+                        </span>
+                      ) : (
+                        <span className="flex items-center gap-1 font-medium text-amber-700">
+                          <TriangleAlert className="size-3.5" aria-hidden />
+                          {order.locationSnapshot.resolution === 'street'
+                            ? 'Street address — needs confirmation'
+                            : 'Needs confirmation before routing'}
+                        </span>
+                      )}
+                      {order.locationSnapshot.resolution === 'saved' ? (
+                        <span className="text-muted-foreground">Saved location</span>
+                      ) : null}
+                      {order.locationSnapshot.googleMapsUrl ? (
+                        <a
+                          href={order.locationSnapshot.googleMapsUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center gap-1 text-primary underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <ExternalLink className="size-3" aria-hidden />
+                          Open in Google Maps
+                        </a>
+                      ) : null}
+                    </div>
+                    {!isRoutable(order.locationSnapshot) &&
+                    order.state !== 'canceled' &&
+                    order.state !== 'delivered' &&
+                    order.state !== 'picked_up' ? (
+                      <ResolveLocationPanel
+                        orderId={order._id.toString()}
+                        expectedVersion={order.version}
+                        currentText={order.locationSnapshot.text}
+                      />
+                    ) : null}
+                  </>
+                ) : (
+                  <div className="grid gap-2">
+                    <p className="flex items-center gap-1.5 text-sm text-amber-700">
+                      <TriangleAlert className="size-4" aria-hidden />
+                      No delivery location recorded
+                    </p>
+                    {order.state !== 'canceled' ? (
+                      <ResolveLocationPanel
+                        orderId={order._id.toString()}
+                        expectedVersion={order.version}
+                        currentText=""
+                      />
+                    ) : null}
+                  </div>
+                )}
+              </div>
+            </section>
+          ) : null}
 
           {/* Portions */}
           <section className="rounded-lg border border-border bg-card">

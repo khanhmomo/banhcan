@@ -2,11 +2,11 @@ import 'server-only';
 
 import { ObjectId, type ClientSession, type Db } from 'mongodb';
 
+import { z } from 'zod';
+
 import type { Session } from '@/server/session';
 import { getDb, getMongoClientPromise } from '@/server/db/mongo';
 import type {
-  AddressSnapshot,
-  CustomerDocument,
   OrderDocument,
   OrderItemDocument,
   CounterDocument,
@@ -24,6 +24,8 @@ import {
   orderTotalCents,
 } from '@/server/services/payments';
 import { chicagoLocalToUtc } from '@/server/services/time';
+import { resolveLocationText } from '@/server/services/locations';
+import type { LocationSnapshot } from '@/server/db/types';
 import {
   objectIdSchema,
   orderInputSchema,
@@ -32,10 +34,6 @@ import {
 
 function ordersCollection(db: Db) {
   return db.collection<OrderDocument>('orders');
-}
-
-function withoutEmpty<T extends Record<string, string | undefined>>(value: T) {
-  return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry)) as T;
 }
 
 function requestedWindow(input: {
@@ -52,37 +50,43 @@ function requestedWindow(input: {
   };
 }
 
-function resolveAddress(
-  customer: CustomerDocument,
+async function resolveLocation(
+  db: Db,
   input: {
     fulfillment: 'delivery' | 'pickup';
-    savedAddressId?: string;
-    address?: {
-      label: string;
-      line1: string;
-      unit?: string;
-      city: string;
-      state: string;
-      postalCode: string;
-      notes?: string;
-    };
+    locationText?: string;
+    locationId?: string;
+    unit?: string;
   },
-): AddressSnapshot | undefined {
+): Promise<LocationSnapshot | undefined> {
   if (input.fulfillment === 'pickup') return undefined;
-  const saved = input.savedAddressId
-    ? customer.savedAddresses.find((address) => address.id === input.savedAddressId)
-    : undefined;
-  const source = saved ?? input.address;
-  if (!source) throw new ServiceError('Delivery requires an address', 'validation');
-  return withoutEmpty({
-    label: source.label,
-    line1: source.line1,
-    unit: source.unit || undefined,
-    city: source.city,
-    state: source.state,
-    postalCode: source.postalCode,
-    notes: source.notes || undefined,
-  });
+  const unit = input.unit?.trim() || undefined;
+
+  // An explicit Address Book selection always wins — the user confirmed it.
+  if (input.locationId) {
+    const location = await db
+      .collection('locations')
+      .findOne({ _id: new ObjectId(input.locationId), archivedAt: { $exists: false } });
+    if (!location) throw new ServiceError('Saved location not found', 'validation');
+    return {
+      text: input.locationText?.trim() || location.displayName,
+      locationId: location._id,
+      resolution: 'saved',
+      formattedAddress: location.formattedAddress,
+      googleMapsUrl: location.googleMapsUrl,
+      placeId: location.placeId,
+      lat: location.lat,
+      lng: location.lng,
+      verified: location.verification !== 'unverified',
+      unit,
+      resolvedAt: new Date(),
+    };
+  }
+
+  const text = input.locationText?.trim() ?? '';
+  if (!text) throw new ServiceError('Delivery requires a location', 'validation');
+  const { snapshot } = await resolveLocationText(db, text);
+  return { ...snapshot, unit };
 }
 
 function buildItems(
@@ -132,14 +136,14 @@ async function buildOrderFields(
 ) {
   const customer = await requireCustomer(new ObjectId(input.customerId));
   const products = await getProductsBySku();
-  const addressSnapshot = resolveAddress(customer, input);
+  const locationSnapshot = await resolveLocation(await getDb(), input);
   const items = buildItems(input.items, products, existingItems);
   const fields = {
     businessDate: input.businessDate,
     customerId: customer._id,
     customerSnapshot: { displayName: customer.displayName, phoneE164: customer.phoneE164 },
     fulfillment: input.fulfillment,
-    addressSnapshot,
+    locationSnapshot,
     requestedWindow: requestedWindow(input),
     deliveryInstructions: input.deliveryInstructions,
     customerNotes: input.customerNotes,
@@ -346,13 +350,9 @@ export async function duplicateOrder(actor: Session, orderIdInput: unknown, targ
     customerId: existing.customerId.toString(),
     businessDate: targetDate || existing.businessDate,
     fulfillment: existing.fulfillment,
-    address: existing.addressSnapshot
-      ? {
-          ...existing.addressSnapshot,
-          unit: existing.addressSnapshot.unit ?? '',
-          notes: existing.addressSnapshot.notes ?? '',
-        }
-      : undefined,
+    locationText: existing.locationSnapshot?.text ?? '',
+    locationId: existing.locationSnapshot?.locationId?.toString(),
+    unit: existing.locationSnapshot?.unit ?? '',
     requestedWindowStart: existing.requestedWindow?.startLocal,
     requestedWindowEnd: existing.requestedWindow?.endLocal,
     deliveryInstructions: existing.deliveryInstructions,
@@ -367,6 +367,152 @@ export async function duplicateOrder(actor: Session, orderIdInput: unknown, targ
     discountCents: existing.discountCents,
   };
   return createOrder(actor, input);
+}
+
+const resolveLocationInputSchema = z
+  .object({
+    text: z.string().trim().max(500).default(''),
+    confirmManual: z.boolean().default(false),
+    saveAsLocationName: z.string().trim().max(160).default(''),
+    unit: z.string().trim().max(120).optional(),
+    expectedVersion: z.number().int().min(1),
+  })
+  .superRefine((value, context) => {
+    if (!value.text && !value.confirmManual) {
+      context.addIssue({
+        code: 'custom',
+        path: ['text'],
+        message: 'Enter a Google Maps link or address, or confirm the existing one',
+      });
+    }
+  });
+
+/**
+ * Resolve or re-resolve an order's delivery location after creation.
+ * Independent of kitchen, payment, and fulfillment state. Optionally saves
+ * the resolved location to the shared Address Book.
+ */
+export async function resolveOrderLocation(
+  actor: Session,
+  orderIdInput: unknown,
+  rawInput: unknown,
+) {
+  const orderId = objectIdSchema.parse(orderIdInput);
+  const input = resolveLocationInputSchema.parse(rawInput);
+  const db = await getDb();
+  const existing = await ordersCollection(db).findOne({ _id: new ObjectId(orderId) });
+  if (!existing) throw notFound('Order not found');
+  if (existing.state === 'canceled') throw conflict('Cannot resolve location on a canceled order');
+  if (existing.state === 'delivered' || existing.state === 'picked_up') {
+    throw conflict('Order is already fulfilled');
+  }
+  if (existing.fulfillment !== 'delivery') throw conflict('Only delivery orders have locations');
+
+  const baseText = input.text || existing.locationSnapshot?.text || '';
+  const { snapshot } = await resolveLocationText(db, baseText);
+  let locationSnapshot: LocationSnapshot = {
+    ...snapshot,
+    unit: input.unit?.trim() || existing.locationSnapshot?.unit || undefined,
+  };
+
+  // Manual confirmation: a human vouches that the entered address is usable.
+  if (
+    input.confirmManual &&
+    !locationSnapshot.verified &&
+    locationSnapshot.resolution !== 'unresolved'
+  ) {
+    locationSnapshot = { ...locationSnapshot, verified: true, resolvedAt: new Date() };
+  }
+  // Manual confirmation of a bare name is meaningless without more data.
+  if (input.confirmManual && locationSnapshot.resolution === 'unresolved') {
+    throw new ServiceError(
+      'This text is not a recognizable address. Paste a Google Maps link or enter a street address first.',
+      'validation',
+    );
+  }
+
+  // Optionally save to the shared Address Book and link it.
+  if (input.saveAsLocationName) {
+    const { createLocation } = await import('@/server/services/locations');
+    const newLocationId = await createLocation(actor, {
+      displayName: input.saveAsLocationName,
+      aliases: [],
+      originalText: baseText,
+      formattedAddress: locationSnapshot.formattedAddress ?? '',
+      googleMapsUrl: locationSnapshot.googleMapsUrl ?? '',
+      lat: locationSnapshot.lat,
+      lng: locationSnapshot.lng,
+      verification: locationSnapshot.verified ? 'manual' : 'unverified',
+      deliveryInstructions: '',
+    });
+    locationSnapshot = {
+      ...locationSnapshot,
+      locationId: new ObjectId(newLocationId),
+      resolution: 'saved',
+    };
+  }
+
+  const now = new Date();
+  const result = await ordersCollection(db).updateOne(
+    { _id: existing._id, version: input.expectedVersion },
+    { $set: { locationSnapshot, updatedAt: now, updatedBy: actor.device }, $inc: { version: 1 } },
+  );
+  if (result.matchedCount === 0)
+    throw conflict('Order was changed by someone else. Refresh before saving.');
+  await writeAudit(db, actor, {
+    action: 'order.resolveLocation',
+    entityType: 'order',
+    entityId: orderId,
+    changedFields: ['locationSnapshot'],
+  });
+}
+
+/**
+ * Adopt the current version of a saved Address Book location into an open
+ * order — explicit, never silent. Used when a saved location is corrected.
+ */
+export async function adoptSavedLocation(
+  actor: Session,
+  orderIdInput: unknown,
+  input: { expectedVersion: number },
+) {
+  const orderId = objectIdSchema.parse(orderIdInput);
+  const db = await getDb();
+  const existing = await ordersCollection(db).findOne({ _id: new ObjectId(orderId) });
+  if (!existing) throw notFound('Order not found');
+  if (existing.state !== 'open') throw conflict('Only open orders can adopt location updates');
+  const snapshot = existing.locationSnapshot;
+  if (!snapshot?.locationId) throw conflict('Order is not linked to a saved location');
+  const location = await db
+    .collection('locations')
+    .findOne({ _id: snapshot.locationId, archivedAt: { $exists: false } });
+  if (!location) throw notFound('Saved location not found or archived');
+  const updated: LocationSnapshot = {
+    ...snapshot,
+    formattedAddress: location.formattedAddress,
+    googleMapsUrl: location.googleMapsUrl,
+    placeId: location.placeId,
+    lat: location.lat,
+    lng: location.lng,
+    verified: location.verification !== 'unverified',
+    resolvedAt: new Date(),
+  };
+  const now = new Date();
+  const result = await ordersCollection(db).updateOne(
+    { _id: existing._id, version: input.expectedVersion, state: 'open' },
+    {
+      $set: { locationSnapshot: updated, updatedAt: now, updatedBy: actor.device },
+      $inc: { version: 1 },
+    },
+  );
+  if (result.matchedCount === 0)
+    throw conflict('Order was changed by someone else. Refresh before saving.');
+  await writeAudit(db, actor, {
+    action: 'order.adoptLocation',
+    entityType: 'order',
+    entityId: orderId,
+    changedFields: ['locationSnapshot'],
+  });
 }
 
 export async function getOrder(orderIdInput: unknown) {

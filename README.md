@@ -58,7 +58,13 @@ Open http://localhost:3000. `/` redirects to `/orders`.
 
 Copy `.env.example` to `.env.local` and fill in the values below. **Never commit `.env.local` or paste credentials into chat.**
 
-### MongoDB Atlas setup (owner), step by step
+### Key workflows
+
+- **Order intake**: single free-text "Delivery address" — accepts street addresses, place names, nicknames, and Google Maps links. Saved Address Book locations auto-link on exact alias matches (Vietnamese accent-insensitive); unrecognized names stay unresolved without blocking the order.
+- **Address Book** (`/locations`): shared saved locations with aliases, verification status, and archiving. Resolve order locations from the order detail page and optionally save them for reuse.
+- **Unresolved locations**: flagged in Orders/Delivery, excluded from future delivery trips until resolved; kitchen and payment are never blocked.
+
+## MongoDB Atlas setup (owner), step by step
 
 1. **Create the cluster**: sign in at https://cloud.mongodb.com → create a project (e.g. `banh-can`) → Build a Database → choose the free **M0** tier → pick a region close to Houston (e.g. `us-east1`/`us-central1`) → name it e.g. `banhcan-cluster` → Create.
 2. **Create the database user**: Security → Database Access → Add New Database User → password authentication → choose a username and generate a strong password (save it once — you will not see it again) → under Database User Privileges select **Read and write to any database** (the app manages only its own database, but Atlas roles are not collection-granular on M0) → Add User.

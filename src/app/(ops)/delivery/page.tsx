@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { CircleCheck, Clock, MapPin } from 'lucide-react';
+import { CircleCheck, Clock, MapPin, TriangleAlert } from 'lucide-react';
 
 import { ConfigurationNotice } from '@/components/operations/configuration-notice';
 import { DateNav } from '@/components/operations/date-nav';
@@ -63,7 +63,11 @@ export default async function DeliveryPage({
 
   function renderDeliveryRow(row: (typeof rows)[number]) {
     const ready = isReady(row);
-    const address = row.order.addressSnapshot;
+    const location = row.order.locationSnapshot;
+    // Unresolved names/nicknames block trips; unverified street addresses and
+    // links are still human-readable destinations — they only lack routing
+    // optimization until confirmed (M3).
+    const needsAddress = !location || location.resolution === 'unresolved' || !location.text.trim();
     const trays = row.order.items.filter((item) => item.productSku === 'TRAY').length;
     const individuals = row.order.items.filter((item) => item.productSku === 'INDIVIDUAL').length;
     return (
@@ -72,7 +76,12 @@ export default async function DeliveryPage({
         href={`/orders/${row.order._id.toString()}`}
         className="block rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <article className="rounded-lg border border-border bg-card px-4 py-3 transition-colors hover:border-input">
+        <article
+          className={cn(
+            'rounded-lg border bg-card px-4 py-3 transition-colors hover:border-input',
+            needsAddress ? 'border-amber-300' : 'border-border',
+          )}
+        >
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <div className="flex min-w-0 items-baseline gap-2">
               <span className="truncate text-sm font-semibold text-foreground">
@@ -105,15 +114,30 @@ export default async function DeliveryPage({
           </div>
 
           <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-            {address ? (
-              <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
-                <MapPin className="size-3.5 shrink-0" aria-hidden />
+            {location ? (
+              <span
+                className={cn(
+                  'flex min-w-0 items-center gap-1',
+                  needsAddress ? 'font-medium text-amber-700' : 'text-muted-foreground',
+                )}
+              >
+                {needsAddress ? (
+                  <TriangleAlert className="size-3.5 shrink-0" aria-hidden />
+                ) : (
+                  <MapPin className="size-3.5 shrink-0" aria-hidden />
+                )}
                 <span className="truncate">
-                  {address.line1}
-                  {address.unit ? ` ${address.unit}` : ''}, {address.city}
+                  {location.text}
+                  {location.unit ? ` · ${location.unit}` : ''}
+                  {needsAddress ? ' — address required' : ''}
                 </span>
               </span>
-            ) : null}
+            ) : (
+              <span className="flex items-center gap-1 font-medium text-amber-700">
+                <TriangleAlert className="size-3.5 shrink-0" aria-hidden />
+                Address required
+              </span>
+            )}
             <span className="text-muted-foreground tabular-nums">
               {formatPhone(row.order.customerSnapshot.phoneE164)}
             </span>

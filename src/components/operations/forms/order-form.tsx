@@ -1,9 +1,8 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from 'react';
 import {
-  Check,
   ChevronDown,
   ChevronLeft,
   Minus,
@@ -25,6 +24,7 @@ import {
 } from '@/server/actions/operations';
 import type { CustomerDto, OrderDto, ProductDto } from '@/server/dto';
 import { Button } from '@/components/ui/button';
+import { LocationInput } from '@/components/operations/forms/location-input';
 import { Input } from '@/components/ui/input';
 
 function useKeyboardOpen() {
@@ -51,26 +51,6 @@ type ItemDraft = {
   allergyFlag: boolean;
 };
 
-type AddressDraft = {
-  label: string;
-  line1: string;
-  unit: string;
-  city: string;
-  state: string;
-  postalCode: string;
-  notes: string;
-};
-
-const emptyAddress: AddressDraft = {
-  label: 'Home',
-  line1: '',
-  unit: '',
-  city: '',
-  state: 'TX',
-  postalCode: '',
-  notes: '',
-};
-
 function dollarsToCents(value: string) {
   const parsed = Number.parseFloat(value);
   if (!Number.isFinite(parsed) || parsed < 0) return 0;
@@ -90,9 +70,8 @@ type PersistedState = {
   newName: string;
   newPhone: string;
   fulfillment: 'delivery' | 'pickup';
-  savedAddressId: string;
-  addressMode: 'saved' | 'new';
-  address: AddressDraft;
+  location: { text: string; locationId?: string };
+  unit: string;
   windowStart: string;
   windowEnd: string;
   deliveryInstructions: string;
@@ -126,6 +105,13 @@ export function OrderForm({
   const [pending, startTransition] = useTransition();
   const idempotencyKey = useRef(crypto.randomUUID());
   const [error, setError] = useState('');
+  // Hydration-safe mount detection: server and first client render agree on
+  // the empty shell; drafts restore before the interactive form appears.
+  const mounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
 
   const storageKey = `orderForm:${mode}:${order?.id ?? businessDate}`;
 
@@ -138,13 +124,6 @@ export function OrderForm({
       note: item.note,
       allergyFlag: item.allergyFlag,
     })) ?? [];
-
-  const initialAddress = (): AddressDraft =>
-    order?.address
-      ? { ...order.address }
-      : initialCustomer?.savedAddresses[0]
-        ? { ...initialCustomer.savedAddresses[0] }
-        : emptyAddress;
 
   function loadPersisted(): PersistedState | null {
     if (typeof window === 'undefined') return null;
@@ -183,13 +162,13 @@ export function OrderForm({
   const [fulfillment, setFulfillment] = useState<'delivery' | 'pickup'>(
     persisted?.fulfillment ?? order?.fulfillment ?? 'delivery',
   );
-  const [savedAddressId, setSavedAddressId] = useState(
-    persisted?.savedAddressId ?? initialCustomer?.savedAddresses[0]?.id ?? '',
+  const [location, setLocation] = useState<{ text: string; locationId?: string }>(
+    persisted?.location ??
+      (order?.location
+        ? { text: order.location.text, locationId: order.location.locationId }
+        : { text: '' }),
   );
-  const [addressMode, setAddressMode] = useState<'saved' | 'new'>(
-    persisted?.addressMode ?? (order?.address ? 'new' : 'saved'),
-  );
-  const [address, setAddress] = useState<AddressDraft>(persisted?.address ?? initialAddress());
+  const [unit, setUnit] = useState(persisted?.unit ?? order?.location?.unit ?? '');
   const [windowStart, setWindowStart] = useState(
     persisted?.windowStart ?? order?.requestedWindow?.startLocal ?? '',
   );
@@ -232,9 +211,8 @@ export function OrderForm({
       newName,
       newPhone,
       fulfillment,
-      savedAddressId,
-      addressMode,
-      address,
+      location,
+      unit,
       windowStart,
       windowEnd,
       deliveryInstructions,
@@ -264,15 +242,15 @@ export function OrderForm({
   // Persist unsaved form state so navigation or refresh does not lose work.
   useEffect(() => {
     const handle = setTimeout(() => {
+      if (bypassDiscardWarning.current) return;
       const state: PersistedState = {
         customerMode,
         customerId: customer?.id ?? null,
         newName,
         newPhone,
         fulfillment,
-        savedAddressId,
-        addressMode,
-        address,
+        location,
+        unit,
         windowStart,
         windowEnd,
         deliveryInstructions,
@@ -299,9 +277,8 @@ export function OrderForm({
     newName,
     newPhone,
     fulfillment,
-    savedAddressId,
-    addressMode,
-    address,
+    location,
+    unit,
     windowStart,
     windowEnd,
     deliveryInstructions,
@@ -385,13 +362,6 @@ export function OrderForm({
   function selectCustomer(next: CustomerDto) {
     setCustomer(next);
     setSearch('');
-    if (next.savedAddresses.length) {
-      setAddressMode('saved');
-      setSavedAddressId(next.savedAddresses[0].id);
-      setAddress({ ...next.savedAddresses[0] });
-    } else {
-      setAddressMode('new');
-    }
   }
 
   async function submit() {
@@ -399,14 +369,10 @@ export function OrderForm({
     startTransition(async () => {
       let customerId = customer?.id ?? '';
       if (mode === 'create' && customerMode === 'new') {
-        const deliveryAddress =
-          fulfillment === 'delivery' && address.line1.trim()
-            ? [{ ...address, label: address.label || 'Home', id: '' }]
-            : [];
         const created = await createCustomerAction({
           displayName: newName,
           phone: newPhone,
-          savedAddresses: deliveryAddress,
+          savedAddresses: [],
         });
         if (!created.ok || !created.id) {
           setError(created.ok ? 'Customer could not be created' : created.error);
@@ -442,11 +408,9 @@ export function OrderForm({
         discountCents: dollarsToCents(discount),
       };
       if (fulfillment === 'delivery') {
-        if (addressMode === 'saved' && savedAddressId) {
-          payload.savedAddressId = savedAddressId;
-        } else {
-          payload.address = { ...address, label: address.label || 'Home' };
-        }
+        payload.locationText = location.text;
+        if (location.locationId) payload.locationId = location.locationId;
+        payload.unit = unit;
       }
 
       let result;
@@ -484,7 +448,6 @@ export function OrderForm({
     });
   }
 
-  const canPickSaved = Boolean(customer && customer.savedAddresses.length > 0);
   const keyboardOpen = useKeyboardOpen();
 
   const customerReady =
@@ -493,11 +456,8 @@ export function OrderForm({
       : customerMode === 'existing'
         ? Boolean(customer)
         : Boolean(newName.trim() && newPhone.trim());
-  const addressReady =
-    fulfillment === 'pickup' ||
-    (addressMode === 'saved' && savedAddressId) ||
-    Boolean(address.line1.trim() && address.city.trim());
-  const canSubmit = customerReady && items.length > 0 && Boolean(addressReady) && !pending;
+  const locationReady = fulfillment === 'pickup' || Boolean(location.text.trim());
+  const canSubmit = customerReady && items.length > 0 && locationReady && !pending;
 
   function confirmDiscard(): boolean {
     if (!dirty) return true;
@@ -579,6 +539,10 @@ export function OrderForm({
     : mode === 'create'
       ? `Create order · ${formatCents(total)}`
       : 'Save changes';
+
+  if (!mounted) {
+    return <div className="pb-24 lg:pb-8" aria-busy="true" />;
+  }
 
   return (
     <div className="pb-24 lg:pb-8">
@@ -926,92 +890,16 @@ export function OrderForm({
             </header>
             <div className="grid gap-3 px-4 py-3">
               {fulfillment === 'delivery' ? (
-                <>
-                  {canPickSaved ? (
-                    <div className="flex flex-wrap gap-1.5">
-                      {customer!.savedAddresses.map((saved) => (
-                        <button
-                          key={saved.id}
-                          type="button"
-                          onClick={() => {
-                            setAddressMode('saved');
-                            setSavedAddressId(saved.id);
-                            setAddress({ ...saved });
-                          }}
-                          className={cn(
-                            'flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-left text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                            addressMode === 'saved' && savedAddressId === saved.id
-                              ? 'border-primary/50 bg-primary/5 text-foreground'
-                              : 'border-input text-muted-foreground hover:text-foreground',
-                          )}
-                        >
-                          {addressMode === 'saved' && savedAddressId === saved.id ? (
-                            <Check className="size-3 text-primary" aria-hidden />
-                          ) : null}
-                          <span>
-                            <span className="font-medium">{saved.label}</span> — {saved.line1}
-                            {saved.unit ? ` ${saved.unit}` : ''}, {saved.city}
-                          </span>
-                        </button>
-                      ))}
-                      <button
-                        type="button"
-                        onClick={() => setAddressMode('new')}
-                        className={cn(
-                          'rounded-md border px-2.5 py-1.5 text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                          addressMode === 'new'
-                            ? 'border-primary/50 bg-primary/5 text-foreground'
-                            : 'border-input text-muted-foreground hover:text-foreground',
-                        )}
-                      >
-                        Different address
-                      </button>
-                    </div>
-                  ) : null}
-                  {!canPickSaved || addressMode === 'new' ? (
-                    <div className="grid gap-2">
-                      <Input
-                        value={address.line1}
-                        onChange={(event) => setAddress({ ...address, line1: event.target.value })}
-                        placeholder="Street address"
-                        aria-label="Street address"
-                      />
-                      <div className="grid grid-cols-[1fr_5rem_5.5rem] gap-2 sm:grid-cols-[1fr_6rem_4rem_6rem]">
-                        <Input
-                          value={address.city}
-                          onChange={(event) => setAddress({ ...address, city: event.target.value })}
-                          placeholder="City"
-                          aria-label="City"
-                        />
-                        <Input
-                          value={address.state}
-                          onChange={(event) =>
-                            setAddress({ ...address, state: event.target.value })
-                          }
-                          placeholder="State"
-                          aria-label="State"
-                          className="hidden sm:flex"
-                        />
-                        <Input
-                          value={address.unit}
-                          onChange={(event) => setAddress({ ...address, unit: event.target.value })}
-                          placeholder="Unit"
-                          aria-label="Unit"
-                        />
-                        <Input
-                          value={address.postalCode}
-                          onChange={(event) =>
-                            setAddress({ ...address, postalCode: event.target.value })
-                          }
-                          placeholder="ZIP"
-                          aria-label="ZIP code"
-                          inputMode="numeric"
-                          className="hidden sm:flex"
-                        />
-                      </div>
-                    </div>
-                  ) : null}
-                </>
+                <div className="grid gap-2">
+                  <LocationInput value={location} onChange={setLocation} />
+                  <Input
+                    value={unit}
+                    onChange={(event) => setUnit(event.target.value)}
+                    placeholder="Apt / unit / gate code (optional)"
+                    aria-label="Apartment, unit, or gate code"
+                    className="h-9 text-sm"
+                  />
+                </div>
               ) : null}
 
               <button
