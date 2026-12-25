@@ -1,0 +1,177 @@
+import 'server-only';
+
+import type {
+  CustomerDocument,
+  OrderDocument,
+  PaymentEventDocument,
+  ProductDocument,
+} from '@/server/db/types';
+
+export type CustomerDto = {
+  id: string;
+  displayName: string;
+  phoneE164: string;
+  savedAddresses: {
+    id: string;
+    label: string;
+    line1: string;
+    unit: string;
+    city: string;
+    state: string;
+    postalCode: string;
+    notes: string;
+  }[];
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export function customerDto(customer: CustomerDocument): CustomerDto {
+  return {
+    id: customer._id.toString(),
+    displayName: customer.displayName,
+    phoneE164: customer.phoneE164,
+    savedAddresses: customer.savedAddresses.map((address) => ({
+      id: address.id,
+      label: address.label,
+      line1: address.line1,
+      unit: address.unit ?? '',
+      city: address.city,
+      state: address.state,
+      postalCode: address.postalCode,
+      notes: address.notes ?? '',
+    })),
+    version: customer.version,
+    createdAt: customer.createdAt.toISOString(),
+    updatedAt: customer.updatedAt.toISOString(),
+  };
+}
+
+export type OrderItemDto = {
+  itemId: string;
+  productSku: 'TRAY' | 'INDIVIDUAL';
+  productName: string;
+  unitPriceCents: number;
+  proteinOption: 'regular' | 'beef_only' | 'no_shrimp' | 'custom';
+  note: string;
+  allergyFlag: boolean;
+  kitchenState: 'pending' | 'prepared' | 'packed';
+  preparedAt?: string;
+  packedAt?: string;
+};
+
+export type OrderDto = {
+  id: string;
+  orderNumber: string;
+  businessDate: string;
+  customerId: string;
+  customerName: string;
+  customerPhone: string;
+  fulfillment: 'delivery' | 'pickup';
+  address?: {
+    label: string;
+    line1: string;
+    unit: string;
+    city: string;
+    state: string;
+    postalCode: string;
+    notes: string;
+  };
+  requestedWindow?: { startLocal: string; endLocal: string };
+  deliveryInstructions: string;
+  customerNotes: string;
+  items: OrderItemDto[];
+  feeCents: number;
+  discountCents: number;
+  state: OrderDocument['state'];
+  version: number;
+  createdAt: string;
+  canceledAt?: string;
+  cancellationReason?: string;
+};
+
+export function orderDto(order: OrderDocument): OrderDto {
+  return {
+    id: order._id.toString(),
+    orderNumber: order.orderNumber,
+    businessDate: order.businessDate,
+    customerId: order.customerId.toString(),
+    customerName: order.customerSnapshot.displayName,
+    customerPhone: order.customerSnapshot.phoneE164,
+    fulfillment: order.fulfillment,
+    address: order.addressSnapshot
+      ? {
+          label: order.addressSnapshot.label,
+          line1: order.addressSnapshot.line1,
+          unit: order.addressSnapshot.unit ?? '',
+          city: order.addressSnapshot.city,
+          state: order.addressSnapshot.state,
+          postalCode: order.addressSnapshot.postalCode,
+          notes: order.addressSnapshot.notes ?? '',
+        }
+      : undefined,
+    requestedWindow: order.requestedWindow
+      ? {
+          startLocal: order.requestedWindow.startLocal,
+          endLocal: order.requestedWindow.endLocal,
+        }
+      : undefined,
+    deliveryInstructions: order.deliveryInstructions,
+    customerNotes: order.customerNotes,
+    items: order.items.map((item) => ({
+      itemId: item.itemId,
+      productSku: item.productSku,
+      productName: item.productName,
+      unitPriceCents: item.unitPriceCents,
+      proteinOption: item.proteinOption,
+      note: item.note,
+      allergyFlag: item.allergyFlag,
+      kitchenState: item.kitchenState,
+      preparedAt: item.preparedAt?.toISOString(),
+      packedAt: item.packedAt?.toISOString(),
+    })),
+    feeCents: order.feeCents,
+    discountCents: order.discountCents,
+    state: order.state,
+    version: order.version,
+    createdAt: order.createdAt.toISOString(),
+    canceledAt: order.canceledAt?.toISOString(),
+    cancellationReason: order.cancellationReason,
+  };
+}
+
+export type PaymentDto = {
+  id: string;
+  kind: 'receipt' | 'refund';
+  cents: number;
+  method: 'cash' | 'zelle' | 'venmo' | 'other';
+  receivedAt: string;
+  note: string;
+  reason: string;
+};
+
+export function paymentDto(payment: PaymentEventDocument): PaymentDto {
+  return {
+    id: payment._id.toString(),
+    kind: payment.kind,
+    cents: payment.cents,
+    method: payment.method,
+    receivedAt: payment.receivedAt.toISOString(),
+    note: payment.note ?? '',
+    reason: payment.reason ?? '',
+  };
+}
+
+export type ProductDto = {
+  sku: 'TRAY' | 'INDIVIDUAL';
+  name: string;
+  priceCents: number;
+};
+
+export function productDto(product: ProductDocument): ProductDto {
+  return {
+    sku: product.sku,
+    name: product.name,
+    priceCents: product.defaultPriceCents,
+  };
+}

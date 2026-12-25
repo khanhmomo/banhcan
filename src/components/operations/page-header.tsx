@@ -5,7 +5,7 @@ export function PageHeader({
   eyebrow,
   title,
   description,
-  badge = 'M0 foundation',
+  badge,
   className,
 }: {
   eyebrow: string;
@@ -28,9 +28,11 @@ export function PageHeader({
         </h1>
         <p className="mt-2 text-base leading-7 text-muted-foreground">{description}</p>
       </div>
-      <Badge variant="warning" className="shrink-0 px-3 py-1.5">
-        {badge}
-      </Badge>
+      {badge ? (
+        <Badge variant="warning" className="shrink-0 px-3 py-1.5">
+          {badge}
+        </Badge>
+      ) : null}
     </div>
   );
 }

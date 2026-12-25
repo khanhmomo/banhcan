@@ -1,7 +1,14 @@
-import { BarChart3, ChefHat, ClipboardList, Truck, type LucideIcon } from 'lucide-react';
+import {
+  BarChart3,
+  ChefHat,
+  ClipboardList,
+  Truck,
+  Users,
+  type LucideIcon,
+} from 'lucide-react';
 
 export type OperationsNavItem = {
-  href: '/orders' | '/kitchen' | '/delivery' | '/reports';
+  href: '/orders' | '/customers' | '/kitchen' | '/delivery' | '/reports';
   label: string;
   shortLabel: string;
   description: string;
@@ -13,8 +20,15 @@ export const operationsNavItems: OperationsNavItem[] = [
     href: '/orders',
     label: 'Orders',
     shortLabel: 'Orders',
-    description: 'Intake, customers, totals and payment status',
+    description: 'Intake, totals and payment status',
     icon: ClipboardList,
+  },
+  {
+    href: '/customers',
+    label: 'Customers',
+    shortLabel: 'People',
+    description: 'Customer search, addresses and order history',
+    icon: Users,
   },
   {
     href: '/kitchen',
@@ -27,7 +41,7 @@ export const operationsNavItems: OperationsNavItem[] = [
     href: '/delivery',
     label: 'Delivery',
     shortLabel: 'Deliver',
-    description: 'Ready queue, trips, stops and payment handoff',
+    description: 'Delivery queue, addresses and payment handoff',
     icon: Truck,
   },
   {

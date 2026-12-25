@@ -112,8 +112,8 @@ function buildItems(
     return {
       itemId: existing?.itemId ?? crypto.randomUUID(),
       productSku: product.sku,
-      productName: product.name,
-      unitPriceCents: product.defaultPriceCents,
+      productName: unchanged ? existing.productName : product.name,
+      unitPriceCents: unchanged ? existing.unitPriceCents : product.defaultPriceCents,
       proteinOption: input.proteinOption,
       note: input.note,
       allergyFlag: input.allergyFlag,

@@ -1,7 +1,5 @@
 import type { Metadata, Viewport } from 'next';
 
-import { AppShell } from '@/components/layout/app-shell';
-import { getIntegrationStatus } from '@/lib/env';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -23,9 +21,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body>
-        <AppShell integrationStatus={getIntegrationStatus()}>{children}</AppShell>
-      </body>
+      <body>{children}</body>
     </html>
   );
 }
