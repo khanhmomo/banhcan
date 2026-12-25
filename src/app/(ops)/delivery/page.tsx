@@ -53,31 +53,16 @@ export default async function DeliveryPage({
 
   const isReady = (row: (typeof rows)[number]) =>
     row.order.items.length > 0 && row.order.items.every((item) => item.kitchenState === 'packed');
-  const readyCount = deliveries.filter(isReady).length;
+  const readyDeliveries = deliveries.filter(isReady);
+  const preparingDeliveries = deliveries.filter((row) => !isReady(row));
   const dueCents = deliveries.reduce((sum, row) => sum + Math.max(row.balanceCents, 0), 0);
+  const collectNowCents = readyDeliveries.reduce(
+    (sum, row) => sum + Math.max(row.balanceCents, 0),
+    0,
+  );
 
-  return (
-    <div>
-      <PageHeader title="Delivery" actions={<DateNav />} />
-      <StatStrip
-        stats={[
-          { label: 'Deliveries', value: deliveries.length },
-          {
-            label: 'Ready to leave',
-            value: `${readyCount}/${deliveries.length}`,
-            tone: readyCount === deliveries.length && deliveries.length ? 'success' : 'default',
-          },
-          {
-            label: 'To collect',
-            value: formatCents(dueCents),
-            tone: dueCents > 0 ? 'warning' : 'default',
-          },
-          { label: 'Pickups', value: pickups.length },
-        ]}
-      />
+  function renderDeliveryRow(row: (typeof rows)[number]) {
 
-      <div className="grid gap-2.5">
-        {deliveries.map((row) => {
           const ready = isReady(row);
           const address = row.order.addressSnapshot;
           const trays = row.order.items.filter((item) => item.productSku === 'TRAY').length;
@@ -160,13 +145,68 @@ export default async function DeliveryPage({
               </article>
             </Link>
           );
-        })}
-        {!deliveries.length ? (
-          <p className="rounded-lg border border-border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
-            No deliveries scheduled for this date.
-          </p>
-        ) : null}
-      </div>
+  }
+
+  return (
+    <div>
+      <PageHeader title="Delivery" actions={<DateNav />} />
+      <StatStrip
+        stats={[
+          { label: 'Deliveries', value: deliveries.length },
+          {
+            label: 'Ready to leave',
+            value: `${readyDeliveries.length}/${deliveries.length}`,
+            tone:
+              readyDeliveries.length === deliveries.length && deliveries.length
+                ? 'success'
+                : 'default',
+          },
+          {
+            label: 'To collect on ready orders',
+            value: formatCents(collectNowCents),
+            tone: collectNowCents > 0 ? 'warning' : 'default',
+          },
+          {
+            label: 'Outstanding total',
+            value: formatCents(dueCents),
+            tone: dueCents > 0 ? 'warning' : 'default',
+          },
+          { label: 'Pickups', value: pickups.length },
+        ]}
+      />
+
+      {!deliveries.length ? (
+        <p className="rounded-lg border border-border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
+          No deliveries scheduled for this date.
+        </p>
+      ) : (
+        <div className="grid gap-5">
+          {readyDeliveries.length ? (
+            <section>
+              <h2 className="mb-2 flex items-baseline gap-2 text-sm font-semibold text-foreground">
+                Ready for delivery
+                <span className="text-xs font-normal text-muted-foreground">
+                  {readyDeliveries.length} order{readyDeliveries.length === 1 ? '' : 's'}
+                  {collectNowCents > 0 ? ` · collect ${formatCents(collectNowCents)}` : ''}
+                </span>
+              </h2>
+              <div className="grid gap-2.5">{readyDeliveries.map(renderDeliveryRow)}</div>
+            </section>
+          ) : null}
+          {preparingDeliveries.length ? (
+            <section>
+              <h2 className="mb-2 flex items-baseline gap-2 text-sm font-semibold text-foreground">
+                Preparing
+                <span className="text-xs font-normal text-muted-foreground">
+                  {preparingDeliveries.length} order{preparingDeliveries.length === 1 ? '' : 's'} —
+                  not yet fully packed
+                </span>
+              </h2>
+              <div className="grid gap-2.5">{preparingDeliveries.map(renderDeliveryRow)}</div>
+            </section>
+          ) : null}
+        </div>
+      )}
 
       {pickups.length ? (
         <section className="mt-6">

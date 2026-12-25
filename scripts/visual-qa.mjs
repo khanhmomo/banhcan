@@ -119,19 +119,72 @@ try {
   await shoot(tablet, '/orders', 'ui-tablet-orders.png');
   await tablet.close();
 
-  // Mobile captures.
+  // Mobile captures — viewport-sized (not full-page) to verify fixed chrome behavior.
   const mobile = await browser.newContext({
     viewport: { width: 390, height: 844 },
     storageState,
     isMobile: true,
     hasTouch: true,
   });
-  await shoot(mobile, '/orders', 'ui-mobile-orders.png');
-  await shoot(mobile, '/orders/new', 'ui-mobile-order-new.png');
-  await shoot(mobile, orderLink, 'ui-mobile-order-detail.png');
-  await shoot(mobile, '/kitchen', 'ui-mobile-kitchen.png');
-  await shoot(mobile, '/delivery', 'ui-mobile-delivery.png');
-  await shoot(mobile, '/reports', 'ui-mobile-reports.png');
+  await shoot(mobile, '/orders', 'ui-mobile-orders.png', { fullPage: false });
+  await shoot(mobile, '/orders/new', 'ui-mobile-order-new.png', { fullPage: false });
+  await shoot(mobile, orderLink, 'ui-mobile-order-detail.png', { fullPage: false });
+  await shoot(mobile, '/kitchen', 'ui-mobile-kitchen.png', { fullPage: false });
+  await shoot(mobile, '/delivery', 'ui-mobile-delivery.png', { fullPage: false });
+  await shoot(mobile, '/reports', 'ui-mobile-reports.png', { fullPage: false });
+
+  // Obstruction check: scroll to the end of the orders list and verify the last
+  // row is fully visible above the fixed bottom navigation.
+  const qaPage = await mobile.newPage();
+  await qaPage.goto(`${BASE}/orders`, { waitUntil: 'networkidle' });
+  await qaPage.waitForTimeout(1000);
+  await qaPage.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await qaPage.waitForTimeout(800);
+  const obstruction = await qaPage.evaluate(() => {
+    const rows = [...document.querySelectorAll('main a')].filter((el) =>
+      el.getAttribute('href')?.startsWith('/orders/'),
+    );
+    const last = rows.at(-1);
+    if (!last) return { ok: false, reason: 'no order rows found' };
+    const rect = last.getBoundingClientRect();
+    const navs = [...document.querySelectorAll('nav[aria-label="Operations"]')];
+    const nav = navs.find((el) => el.getBoundingClientRect().height > 0);
+    const navTop = nav ? nav.getBoundingClientRect().top : window.innerHeight;
+    return {
+      ok: rect.bottom <= navTop + 1,
+      rowBottom: rect.bottom,
+      navTop,
+      viewport: window.innerHeight,
+    };
+  });
+  console.log(
+    obstruction.ok
+      ? `  ok: final order row fully visible above bottom nav (row bottom ${Math.round(obstruction.rowBottom)}, nav top ${Math.round(obstruction.navTop)})`
+      : `  FAIL: final order row obstructed — bottom ${Math.round(obstruction.rowBottom)} vs nav top ${Math.round(obstruction.navTop)}`,
+  );
+  if (!obstruction.ok) process.exitCode = 1;
+  await qaPage.screenshot({ path: `${SCREENSHOT_DIR}/ui-mobile-orders-scrolled.png` });
+  await qaPage.close();
+
+  // Small Android viewport spot check.
+  const android = await browser.newContext({
+    viewport: { width: 360, height: 640 },
+    storageState,
+    isMobile: true,
+    hasTouch: true,
+  });
+  await shoot(android, '/orders', 'ui-android-small-orders.png', { fullPage: false });
+  await shoot(android, '/kitchen', 'ui-android-small-kitchen.png', { fullPage: false });
+  await android.close();
+
+  // Tablet landscape.
+  const tabletLandscape = await browser.newContext({
+    viewport: { width: 1112, height: 834 },
+    storageState,
+  });
+  await shoot(tabletLandscape, '/kitchen', 'ui-tablet-landscape-kitchen.png', { fullPage: false });
+  await tabletLandscape.close();
+
   await mobile.close();
   await desktop.close();
   await anon.close();

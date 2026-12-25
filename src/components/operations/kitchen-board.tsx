@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState, useTransition } from 'react';
-import { Check, TriangleAlert, Undo2 } from 'lucide-react';
+import { Check, Maximize, Minimize, TriangleAlert, Undo2 } from 'lucide-react';
 
 import { PROTEIN_LABELS } from '@/lib/labels';
 import { cn } from '@/lib/utils';
@@ -37,8 +37,13 @@ function ticketState(units: KitchenUnit[]): TicketState {
   return 'pending';
 }
 
-const filterTabs: { key: 'all' | TicketState; label: string }[] = [
-  { key: 'all', label: 'All' },
+function shortNumber(orderNumber: string) {
+  const suffix = orderNumber.split('-').pop() ?? orderNumber;
+  return `#${suffix}`;
+}
+
+const filterTabs: { key: 'active' | 'pending' | 'progress' | 'ready'; label: string }[] = [
+  { key: 'active', label: 'Active' },
   { key: 'pending', label: 'Pending' },
   { key: 'progress', label: 'In progress' },
   { key: 'ready', label: 'Ready' },
@@ -47,13 +52,24 @@ const filterTabs: { key: 'all' | TicketState; label: string }[] = [
 export function KitchenBoard({ units }: { units: KitchenUnit[] }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const [filter, setFilter] = useState<'all' | TicketState>('all');
+  const [filter, setFilter] = useState<'active' | 'pending' | 'progress' | 'ready'>('active');
+  const [fullscreen, setFullscreen] = useState(false);
 
   function transition(orderId: string, itemId: string, target: string) {
     startTransition(async () => {
       const result = await setKitchenUnitStateAction(orderId, itemId, target);
       if (result.ok) router.refresh();
     });
+  }
+
+  async function toggleFullscreen() {
+    if (!document.fullscreenElement) {
+      await document.documentElement.requestFullscreen().catch(() => {});
+      setFullscreen(true);
+    } else {
+      await document.exitFullscreen().catch(() => {});
+      setFullscreen(false);
+    }
   }
 
   const tickets = useMemo(() => {
@@ -68,17 +84,18 @@ export function KitchenBoard({ units }: { units: KitchenUnit[] }) {
         state: ticketState(orderUnits),
       }))
       .sort((a, b) => {
-        const rank: Record<TicketState, number> = { progress: 0, pending: 1, ready: 2 };
-        if (rank[a.state] !== rank[b.state]) return rank[a.state] - rank[b.state];
         const aTime = a.units[0].requestedWindow?.startLocal ?? '99:99';
         const bTime = b.units[0].requestedWindow?.startLocal ?? '99:99';
         return aTime.localeCompare(bTime);
       });
   }, [units]);
 
-  const visible = filter === 'all' ? tickets : tickets.filter((ticket) => ticket.state === filter);
+  const visible = tickets.filter((ticket) => {
+    if (filter === 'active') return ticket.state !== 'ready';
+    return ticket.state === filter;
+  });
   const counts = {
-    all: tickets.length,
+    active: tickets.filter((t) => t.state !== 'ready').length,
     pending: tickets.filter((t) => t.state === 'pending').length,
     progress: tickets.filter((t) => t.state === 'progress').length,
     ready: tickets.filter((t) => t.state === 'ready').length,
@@ -86,26 +103,42 @@ export function KitchenBoard({ units }: { units: KitchenUnit[] }) {
 
   return (
     <div>
-      <div className="mb-4 flex gap-1 overflow-x-auto rounded-lg border border-border bg-card p-1">
-        {filterTabs.map((tab) => (
-          <button
-            key={tab.key}
-            type="button"
-            onClick={() => setFilter(tab.key)}
-            className={cn(
-              'flex h-8 shrink-0 items-center gap-1.5 rounded-md px-3 text-sm font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
-              filter === tab.key
-                ? 'bg-secondary text-foreground'
-                : 'text-muted-foreground hover:text-foreground',
-            )}
-          >
-            {tab.label}
-            <span className="text-xs text-muted-foreground tabular-nums">{counts[tab.key]}</span>
-          </button>
-        ))}
+      <div className="mb-4 flex items-center gap-2">
+        <div className="flex flex-1 gap-1 overflow-x-auto rounded-lg border border-border bg-card p-1">
+          {filterTabs.map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setFilter(tab.key)}
+              className={cn(
+                'flex h-8 shrink-0 items-center gap-1.5 rounded-md px-3 text-sm font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                filter === tab.key
+                  ? 'bg-secondary text-foreground'
+                  : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {tab.label}
+              <span className="text-xs text-muted-foreground tabular-nums">{counts[tab.key]}</span>
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={() => void toggleFullscreen()}
+          aria-label={fullscreen ? 'Exit fullscreen' : 'Fullscreen kitchen display'}
+          title={fullscreen ? 'Exit fullscreen' : 'Fullscreen kitchen display'}
+          className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-card text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {fullscreen ? (
+            <Minimize className="size-4" aria-hidden />
+          ) : (
+            <Maximize className="size-4" aria-hidden />
+          )}
+        </button>
       </div>
 
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      {/* Masonry-style columns keep tickets at natural height */}
+      <div className="columns-1 gap-3 md:columns-2 xl:columns-3 [&>*]:mb-3">
         {visible.map((ticket) => {
           const first = ticket.units[0];
           const packed = ticket.units.filter((unit) => unit.kitchenState === 'packed').length;
@@ -114,32 +147,37 @@ export function KitchenBoard({ units }: { units: KitchenUnit[] }) {
           return (
             <article
               key={ticket.orderId}
-              className={cn(
-                'overflow-hidden rounded-lg border bg-card',
-                ready ? 'border-border opacity-75' : 'border-border',
-              )}
+              className="overflow-hidden rounded-lg border border-border bg-card break-inside-avoid"
             >
               <header className="border-b border-border px-3.5 py-2.5">
                 <div className="flex items-baseline justify-between gap-2">
-                  <Link
-                    href={`/orders/${ticket.orderId}`}
-                    className="flex min-w-0 flex-1 items-baseline overflow-hidden rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <span className="shrink-0 text-sm font-semibold whitespace-nowrap text-foreground tabular-nums">
-                      {first.orderNumber}
-                    </span>
-                    <span className="ml-2 truncate text-sm text-muted-foreground">
+                  <div className="flex min-w-0 flex-1 items-baseline gap-2">
+                    <Link
+                      href={`/orders/${ticket.orderId}`}
+                      className="shrink-0 rounded-sm text-xs font-medium text-muted-foreground tabular-nums outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+                      title={first.orderNumber}
+                    >
+                      {shortNumber(first.orderNumber)}
+                    </Link>
+                    <span className="truncate text-[15px] font-semibold text-foreground">
                       {first.customerName}
                     </span>
-                  </Link>
-                  <span className="shrink-0 text-xs font-medium text-muted-foreground capitalize">
-                    {first.fulfillment}
+                  </div>
+                  <span
+                    className={cn(
+                      'shrink-0 text-sm font-semibold tabular-nums',
+                      first.requestedWindow?.startLocal ? 'text-foreground' : 'text-muted-foreground',
+                    )}
+                  >
                     {first.requestedWindow?.startLocal
-                      ? ` · ${first.requestedWindow.startLocal}${first.requestedWindow.endLocal ? `–${first.requestedWindow.endLocal}` : ''}`
-                      : ''}
+                      ? `${first.requestedWindow.startLocal}${first.requestedWindow.endLocal ? `–${first.requestedWindow.endLocal}` : ''}`
+                      : 'any time'}
                   </span>
                 </div>
-                <div className="mt-2 flex items-center gap-2">
+                <div className="mt-1 flex items-center gap-2">
+                  <span className="text-xs text-muted-foreground capitalize">
+                    {first.fulfillment}
+                  </span>
                   <div
                     className="h-1 flex-1 overflow-hidden rounded-full bg-muted"
                     role="progressbar"
@@ -150,7 +188,7 @@ export function KitchenBoard({ units }: { units: KitchenUnit[] }) {
                     <div
                       className={cn(
                         'h-full rounded-full transition-all',
-                        ready ? 'bg-success' : 'bg-primary',
+                        ready ? 'bg-success' : packed > 0 ? 'bg-warning' : 'bg-border',
                       )}
                       style={{ width: `${total ? (packed / total) * 100 : 0}%` }}
                     />
@@ -165,17 +203,34 @@ export function KitchenBoard({ units }: { units: KitchenUnit[] }) {
                   const next = NEXT_STATE[unit.kitchenState as keyof typeof NEXT_STATE];
                   const prev = PREV_STATE[unit.kitchenState as keyof typeof PREV_STATE];
                   return (
-                    <li key={unit.itemId} className="px-3.5 py-2.5">
+                    <li
+                      key={unit.itemId}
+                      className={cn(
+                        'px-3.5 py-2.5',
+                        unit.kitchenState === 'prepared' && 'bg-warning/[0.06]',
+                        unit.kitchenState === 'packed' && 'bg-success/[0.05]',
+                      )}
+                    >
                       <div className="flex items-start gap-2.5">
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-baseline gap-x-2">
-                            <span className="text-sm font-medium text-foreground">
+                            <span
+                              className={cn(
+                                'text-sm font-medium',
+                                unit.kitchenState === 'packed'
+                                  ? 'text-muted-foreground'
+                                  : 'text-foreground',
+                              )}
+                            >
                               {unit.productName}
                             </span>
                             {unit.proteinOption !== 'regular' ? (
                               <span className="text-xs text-muted-foreground">
                                 {PROTEIN_LABELS[unit.proteinOption]}
                               </span>
+                            ) : null}
+                            {unit.kitchenState === 'prepared' ? (
+                              <span className="text-xs font-medium text-warning">prepared</span>
                             ) : null}
                           </div>
                           {unit.note ? (
@@ -188,12 +243,14 @@ export function KitchenBoard({ units }: { units: KitchenUnit[] }) {
                               )}
                             >
                               {unit.allergyFlag ? (
-                                <TriangleAlert
-                                  className="mr-1 inline size-3.5 align-[-2px]"
-                                  aria-hidden
-                                />
+                                <>
+                                  <TriangleAlert
+                                    className="mr-1 inline size-3.5 align-[-2px]"
+                                    aria-hidden
+                                  />
+                                  Allergy:{' '}
+                                </>
                               ) : null}
-                              {unit.allergyFlag ? 'Allergy: ' : ''}
                               {unit.note}
                             </p>
                           ) : unit.allergyFlag ? (
@@ -213,7 +270,7 @@ export function KitchenBoard({ units }: { units: KitchenUnit[] }) {
                               aria-label={`Move portion ${unit.index} back to ${prev}`}
                               disabled={pending}
                               onClick={() => transition(unit.orderId, unit.itemId, prev)}
-                              className="flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
+                              className="flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:bg-accent disabled:opacity-40"
                             >
                               <Undo2 className="size-4" aria-hidden />
                             </button>
@@ -226,8 +283,8 @@ export function KitchenBoard({ units }: { units: KitchenUnit[] }) {
                               className={cn(
                                 'flex h-9 items-center gap-1 rounded-md px-3 text-sm font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40',
                                 next === 'prepared'
-                                  ? 'bg-primary text-primary-foreground hover:bg-primary/90'
-                                  : 'bg-success text-white hover:bg-success/90',
+                                  ? 'bg-primary text-primary-foreground hover:bg-primary/90 active:bg-primary/80'
+                                  : 'bg-success text-white hover:bg-success/90 active:bg-success/80',
                               )}
                             >
                               {next === 'prepared' ? 'Prepare' : 'Pack'}
@@ -250,7 +307,11 @@ export function KitchenBoard({ units }: { units: KitchenUnit[] }) {
       </div>
       {!visible.length ? (
         <p className="rounded-lg border border-border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
-          {tickets.length ? 'No orders in this state.' : 'Nothing to prepare for this date.'}
+          {tickets.length
+            ? filter === 'active'
+              ? 'All orders are ready. Completed tickets are in the Ready view.'
+              : 'No orders in this state.'
+            : 'Nothing to prepare for this date.'}
         </p>
       ) : null}
     </div>

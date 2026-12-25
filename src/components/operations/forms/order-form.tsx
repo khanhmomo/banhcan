@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useTransition } from 'react';
 import {
   Check,
   ChevronDown,
+  ChevronLeft,
   Minus,
   Plus,
   Search,
@@ -25,6 +26,21 @@ import {
 import type { CustomerDto, OrderDto, ProductDto } from '@/server/dto';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+
+function useKeyboardOpen() {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.visualViewport) return;
+    const viewport = window.visualViewport;
+    const baseline = viewport.height;
+    function onResize() {
+      setOpen(viewport.height < baseline * 0.75);
+    }
+    viewport.addEventListener('resize', onResize);
+    return () => viewport.removeEventListener('resize', onResize);
+  }, []);
+  return open;
+}
 
 type ItemDraft = {
   key: string;
@@ -144,6 +160,8 @@ export function OrderForm({
   }
 
   const [persisted] = useState<PersistedState | null>(loadPersisted);
+  const initialSnapshot = useRef<string>('');
+  const bypassDiscardWarning = useRef(false);
 
   const [customerMode, setCustomerMode] = useState<'existing' | 'new'>(
     persisted?.customerMode ?? 'existing',
@@ -207,6 +225,48 @@ export function OrderForm({
       ),
   );
   const [expandedPortion, setExpandedPortion] = useState<string | null>(null);
+
+  function currentSnapshot(): string {
+    return JSON.stringify({
+      customerMode,
+      customerId: customer?.id ?? null,
+      newName,
+      newPhone,
+      fulfillment,
+      savedAddressId,
+      addressMode,
+      address,
+      windowStart,
+      windowEnd,
+      deliveryInstructions,
+      customerNotes,
+      items,
+      fee,
+      discount,
+      depositEnabled,
+      depositAmount,
+      depositMethod,
+    });
+  }
+
+  useEffect(() => {
+    if (!initialSnapshot.current) {
+      initialSnapshot.current = currentSnapshot();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const dirty = initialSnapshot.current !== '' && currentSnapshot() !== initialSnapshot.current;
+
+  // Warn before closing/reloading with unsaved changes.
+  useEffect(() => {
+    if (!dirty) return;
+    function onBeforeUnload(event: BeforeUnloadEvent) {
+      if (!bypassDiscardWarning.current) event.preventDefault();
+    }
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [dirty]);
 
   // Persist unsaved form state so navigation or refresh does not lose work.
   useEffect(() => {
@@ -419,6 +479,7 @@ export function OrderForm({
         setError(result.error);
         return;
       }
+      bypassDiscardWarning.current = true;
       try {
         window.sessionStorage.removeItem(storageKey);
       } catch {
@@ -431,6 +492,40 @@ export function OrderForm({
   }
 
   const canPickSaved = Boolean(customer && customer.savedAddresses.length > 0);
+  const keyboardOpen = useKeyboardOpen();
+
+  const customerReady =
+    mode === 'edit'
+      ? true
+      : customerMode === 'existing'
+        ? Boolean(customer)
+        : Boolean(newName.trim() && newPhone.trim());
+  const addressReady =
+    fulfillment === 'pickup' ||
+    (addressMode === 'saved' && savedAddressId) ||
+    Boolean(address.line1.trim() && address.city.trim());
+  const canSubmit = customerReady && items.length > 0 && Boolean(addressReady) && !pending;
+
+  function confirmDiscard(): boolean {
+    if (!dirty) return true;
+    return window.confirm('Discard unsaved changes?');
+  }
+
+  function goBack() {
+    if (!confirmDiscard()) return;
+    bypassDiscardWarning.current = true;
+    try {
+      window.sessionStorage.removeItem(storageKey);
+    } catch {
+      // best-effort
+    }
+    if (mode === 'edit' && order) {
+      router.push(`/orders/${order.id}`);
+    } else {
+      router.push(`/orders?date=${businessDate}`);
+    }
+  }
+
   const trayPrice = priceFor('TRAY');
   const individualPrice = priceFor('INDIVIDUAL');
 
@@ -494,6 +589,16 @@ export function OrderForm({
 
   return (
     <div className="pb-24 lg:pb-8">
+      <div className="mb-3 lg:hidden">
+        <button
+          type="button"
+          onClick={goBack}
+          className="flex h-9 items-center gap-1 rounded-md px-2 text-sm font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <ChevronLeft className="size-4" aria-hidden />
+          Cancel
+        </button>
+      </div>
       <div className="grid gap-4 lg:grid-cols-[1fr_320px] lg:items-start">
         <div className="grid min-w-0 gap-4">
           {/* Customer */}
@@ -556,6 +661,7 @@ export function OrderForm({
                           placeholder="Search name or phone"
                           aria-label="Search customers"
                           className="pl-8"
+                          autoFocus={mode === 'create'}
                         />
                       </div>
                       {displayedCustomers.length ? (
@@ -1039,11 +1145,22 @@ export function OrderForm({
             <Button
               type="button"
               className="mt-4 h-11 w-full"
-              disabled={pending}
+              disabled={!canSubmit}
               onClick={() => void submit()}
             >
               {primaryLabel}
             </Button>
+            {!canSubmit && !pending ? (
+              <p className="mt-2 text-center text-xs text-muted-foreground">
+                {!customerReady
+                  ? 'Select or enter a customer to continue.'
+                  : !items.length
+                    ? 'Add at least one portion to continue.'
+                    : fulfillment === 'delivery'
+                      ? 'Enter a delivery address to continue.'
+                      : ''}
+              </p>
+            ) : null}
           </section>
         </aside>
       </div>
@@ -1061,11 +1178,16 @@ export function OrderForm({
           {error}
         </p>
       ) : null}
-      <div className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 border-t border-border bg-card px-4 py-2.5 lg:hidden">
+      <div
+        className={cn(
+          'fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card px-4 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] lg:hidden',
+          keyboardOpen && 'hidden',
+        )}
+      >
         <Button
           type="button"
           className="h-11 w-full"
-          disabled={pending}
+          disabled={!canSubmit}
           onClick={() => void submit()}
         >
           {primaryLabel}

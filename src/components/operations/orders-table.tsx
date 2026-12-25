@@ -145,6 +145,14 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
     );
   }
 
+  const filtersActive = query.trim() !== '' || paymentFilter !== 'all' || fulfillmentFilter !== 'all';
+
+  function resetFilters() {
+    setQuery('');
+    setPaymentFilter('all');
+    setFulfillmentFilter('all');
+  }
+
   const emptyMessage = rows.length
     ? 'No orders match the current filters.'
     : 'No orders scheduled for this date.';
@@ -188,6 +196,15 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
           <option value="delivery">Delivery</option>
           <option value="pickup">Pickup</option>
         </select>
+        {filtersActive ? (
+          <button
+            type="button"
+            onClick={resetFilters}
+            className="h-9 rounded-md px-2 text-xs font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Reset filters
+          </button>
+        ) : null}
       </div>
 
       {/* Desktop table */}
@@ -220,7 +237,7 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
                 <tr
                   key={row.id}
                   className={cn(
-                    'group border-b border-border/60 transition-colors last:border-0 hover:bg-accent/50',
+                    'group border-b border-border/60 transition-colors last:border-0 hover:bg-accent/70',
                     canceled && 'opacity-55',
                   )}
                 >
@@ -229,7 +246,10 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
                       href={`/orders/${row.id}`}
                       className="block rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <span className="block max-w-56 truncate font-medium text-foreground group-hover:text-primary">
+                      <span
+                        className="block max-w-56 truncate font-medium text-foreground group-hover:text-primary"
+                        title={row.customerName}
+                      >
                         {row.customerName}
                       </span>
                       <span className="block text-xs text-muted-foreground tabular-nums">
@@ -281,7 +301,18 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
           </tbody>
         </table>
         {!filtered.length ? (
-          <p className="px-4 py-10 text-center text-sm text-muted-foreground">{emptyMessage}</p>
+          <div className="px-4 py-10 text-center">
+            <p className="text-sm text-muted-foreground">{emptyMessage}</p>
+            {filtersActive ? (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="mt-2 text-sm font-medium text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Reset filters
+              </button>
+            ) : null}
+          </div>
         ) : null}
       </div>
 
@@ -302,7 +333,7 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
             >
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline justify-between gap-2">
-                  <span className="truncate text-sm font-medium text-foreground">
+                  <span className="truncate text-sm font-medium text-foreground" title={row.customerName}>
                     {row.customerName}
                   </span>
                   <span className="shrink-0 text-sm font-semibold tabular-nums">
@@ -310,7 +341,7 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
                   </span>
                 </div>
                 <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
-                  <span className="tabular-nums">{row.orderNumber.replace('BC-', '')}</span>
+                  <span className="tabular-nums">#{row.orderNumber.split('-').pop()}</span>
                   <span aria-hidden>·</span>
                   <span className="truncate">{itemsSummary(row)}</span>
                   {row.windowStart ? (
@@ -345,7 +376,18 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
           );
         })}
         {!filtered.length ? (
-          <p className="px-4 py-10 text-center text-sm text-muted-foreground">{emptyMessage}</p>
+          <div className="px-4 py-10 text-center">
+            <p className="text-sm text-muted-foreground">{emptyMessage}</p>
+            {filtersActive ? (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="mt-2 text-sm font-medium text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Reset filters
+              </button>
+            ) : null}
+          </div>
         ) : null}
       </div>
     </div>

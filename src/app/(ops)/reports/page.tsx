@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { ConfigurationNotice } from '@/components/operations/configuration-notice';
 import { DateNav } from '@/components/operations/date-nav';
 import { PageHeader } from '@/components/operations/page-header';
-import { StatStrip } from '@/components/operations/stat-strip';
 import { getServerEnv } from '@/lib/env';
 import { formatCents } from '@/lib/money';
 import { formatDateTime, formatPhone, METHOD_LABELS } from '@/lib/labels';
@@ -51,33 +50,51 @@ export default async function ReportsPage({
   return (
     <div>
       <PageHeader title="Reports" actions={<DateNav />} />
-      <StatStrip
-        stats={[
-          {
-            label: `Booked ${date}`,
-            value: formatCents(report.bookedCents),
-          },
-          {
-            label: 'Orders',
-            value: `${report.orderCount}${report.canceledCount ? ` (+${report.canceledCount} canceled)` : ''}`,
-          },
-          { label: 'Received', value: formatCents(report.totalReceiptsCents), tone: 'success' },
-          {
-            label: 'Refunded',
-            value: formatCents(report.totalRefundsCents),
-            tone: report.totalRefundsCents ? 'warning' : 'default',
-          },
-          {
-            label: 'Outstanding',
-            value: formatCents(report.outstandingCents),
-            tone: report.outstandingCents ? 'warning' : 'default',
-          },
-          {
-            label: 'Portions',
-            value: `${report.portions.trays}T · ${report.portions.individual}I`,
-          },
-        ]}
-      />
+      {/* Primary financial figures — explicit definitions and scopes */}
+      <div className="mb-4 grid grid-cols-1 divide-y divide-border overflow-hidden rounded-lg border border-border bg-card sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+        <div className="px-4 py-3.5">
+          <p className="text-xs text-muted-foreground">Booked sales · orders for {date}</p>
+          <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">
+            {formatCents(report.bookedCents)}
+          </p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {report.orderCount} order{report.orderCount === 1 ? '' : 's'}
+            {report.canceledCount ? ` · ${report.canceledCount} canceled` : ''} ·{' '}
+            {report.portions.trays} trays, {report.portions.individual} portions
+          </p>
+        </div>
+        <div className="px-4 py-3.5">
+          <p className="text-xs text-muted-foreground">
+            Collected · payments received on {date}
+          </p>
+          <p className="mt-1 text-2xl font-semibold tracking-tight text-success tabular-nums">
+            {formatCents(report.totalReceiptsCents)}
+          </p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {report.totalRefundsCents
+              ? `after ${formatCents(report.totalRefundsCents)} refunded`
+              : 'no refunds'}{' '}
+            · includes deposits for other dates
+          </p>
+        </div>
+        <div className="px-4 py-3.5">
+          <p className="text-xs text-muted-foreground">
+            Outstanding · unpaid balance of {date} orders
+          </p>
+          <p
+            className={
+              report.outstandingCents
+                ? 'mt-1 text-2xl font-semibold tracking-tight text-warning tabular-nums'
+                : 'mt-1 text-2xl font-semibold tracking-tight tabular-nums'
+            }
+          >
+            {formatCents(report.outstandingCents)}
+          </p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            all-date outstanding balances listed below
+          </p>
+        </div>
+      </div>
 
       <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
         <section className="rounded-lg border border-border bg-card">
@@ -142,10 +159,13 @@ export default async function ReportsPage({
 
         <section className="rounded-lg border border-border bg-card">
           <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
-            Outstanding balances
+            Outstanding balances{' '}
+            <span className="text-xs font-normal text-muted-foreground">
+              — all dates, newest first
+            </span>
           </h2>
           {outstanding.length ? (
-            <ul className="divide-y divide-border/60">
+            <ul className="max-h-80 divide-y divide-border/60 overflow-y-auto">
               {outstanding.map(({ order, balanceCents }) => (
                 <li key={order._id.toString()}>
                   <Link

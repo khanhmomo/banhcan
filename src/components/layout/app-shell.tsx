@@ -83,6 +83,7 @@ export function AppShell({
   integrationStatus: ShellIntegrationStatus;
 }) {
   const pathname = usePathname();
+  const orderEntryMode = /^\/orders\/(new|[a-f\d]{24}\/edit)/.test(pathname);
 
   return (
     <div className="min-h-dvh bg-background text-foreground">
@@ -112,7 +113,7 @@ export function AppShell({
                     'flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     active
                       ? 'bg-accent font-medium text-foreground'
-                      : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
+                      : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground active:bg-accent',
                   )}
                 >
                   <Icon className="size-4 shrink-0" strokeWidth={active ? 2.2 : 1.8} aria-hidden />
@@ -149,7 +150,12 @@ export function AppShell({
 
           <main
             id="main-content"
-            className="min-w-0 flex-1 px-4 pt-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:px-5 lg:px-6 lg:pt-5 lg:pb-8"
+            className={cn(
+              'min-w-0 flex-1 px-4 pt-4 sm:px-5 lg:px-6 lg:pt-5 lg:pb-8',
+              orderEntryMode
+                ? 'pb-6'
+                : 'pb-[calc(5.5rem+env(safe-area-inset-bottom))]',
+            )}
           >
             <div className="mx-auto w-full max-w-6xl">{children}</div>
           </main>
@@ -159,7 +165,10 @@ export function AppShell({
       {/* Mobile bottom navigation */}
       <nav
         aria-label="Operations"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card pb-[env(safe-area-inset-bottom)] lg:hidden"
+        className={cn(
+          'fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card pb-[env(safe-area-inset-bottom)] lg:hidden',
+          orderEntryMode && 'hidden',
+        )}
       >
         <div className="grid h-14 grid-cols-5">
           {operationsNavItems.map((item) => {
