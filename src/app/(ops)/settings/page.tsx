@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 
 import { PageHeader } from '@/components/operations/page-header';
 import { InstallPanel } from '@/components/pwa/install-panel';
@@ -15,6 +16,15 @@ export default async function SettingsPage() {
       <PageHeader title={vi.pwa.settingsTitle} />
       <div className="grid max-w-xl gap-4">
         <InstallPanel />
+        <Link
+          href="/settings/data"
+          className="block rounded-lg border border-border bg-card outline-none transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
+            {vi.dataManagement.title}
+          </h2>
+          <p className="px-4 py-3 text-xs text-muted-foreground">{vi.dataManagement.subtitle}</p>
+        </Link>
         <section className="rounded-lg border border-border bg-card">
           <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
             {vi.pwa.aboutTitle}

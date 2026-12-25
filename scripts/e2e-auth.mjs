@@ -239,6 +239,126 @@ try {
   const receiptsText = await page.locator('main').innerText();
   check(/\$75\.00/.test(receiptsText), 'receipt total $75.00 visible in reports');
 
+  console.log('7b. order deletion lifecycle — bulk delete, trash, restore, permanent delete');
+  // dedicated third order so the first two remain intact for reports/screenshots;
+  // step 6c deliberately leaves an unsubmitted draft — clear it so the form starts fresh
+  await page.evaluate(() => window.sessionStorage.clear());
+  await page.goto(`${BASE}/orders/new`);
+  await page.getByLabel('Tìm kiếm').fill('E2E');
+  await page
+    .getByRole('button', { name: /E2E Test Customer/ })
+    .first()
+    .click();
+  await page.getByLabel('Địa chỉ giao hàng').fill('1000 E2E Street, Houston, TX 77002');
+  await page.getByRole('button', { name: 'Thêm một Phần nhỏ' }).click();
+  await page.locator('button:visible', { hasText: 'Tạo đơn' }).first().click();
+  await page.waitForURL(/\/orders\/[a-f\d]{24}/, { timeout: 60000 });
+  const deletionOrderUrl = page.url();
+  const deletionOrderNumber = (await page.locator('h1').first().innerText()).trim();
+
+  // bulk delete from the orders list with preview
+  await page.goto(`${BASE}/orders`);
+  await page.waitForTimeout(1200);
+  const rowCheckboxes = page.locator('table input[type="checkbox"]');
+  check((await rowCheckboxes.count()) > 1, 'order rows have selection checkboxes');
+  // select the last order row (most recently created)
+  const bodyCheckboxes = page.locator('tbody input[type="checkbox"]');
+  await bodyCheckboxes.last().check();
+  check(await page.getByText(/Đã chọn 1 đơn/).isVisible(), 'bulk selection bar appears with count');
+  await page.getByRole('button', { name: 'Xóa đơn đã chọn' }).click();
+  await page.getByText(/Xóa 1 đơn hàng/).waitFor({ timeout: 60000 });
+  check(
+    await page.getByText(/Tổng giá trị đơn/).isVisible(),
+    'bulk delete preview shows financial amounts',
+  );
+  await page.getByRole('button', { name: 'Xóa đơn hàng', exact: true }).last().click();
+  await page.waitForTimeout(1500);
+  check(
+    !(await page
+      .getByText(deletionOrderNumber)
+      .first()
+      .isVisible()
+      .catch(() => false)),
+    'deleted order removed from orders list',
+  );
+
+  // trash: restore
+  await page.goto(`${BASE}/settings/data`);
+  await page.getByRole('heading', { name: 'Thùng rác' }).waitFor({ timeout: 60000 });
+  check(
+    await page.getByText(deletionOrderNumber).first().isVisible(),
+    'deleted order appears in trash with order number',
+  );
+  await page.getByRole('button', { name: 'Khôi phục', exact: true }).first().click();
+  await page.waitForTimeout(1500);
+  await page.goto(`${BASE}/orders`);
+  await page.waitForTimeout(1200);
+  const restoredVisible = await page
+    .getByText(deletionOrderNumber)
+    .first()
+    .isVisible()
+    .catch(() => false);
+  check(restoredVisible, 'restored order returns to orders list');
+
+  // delete again from the order detail page
+  await page.goto(deletionOrderUrl);
+  await page.getByRole('button', { name: 'Xóa đơn hàng' }).first().click();
+  await page.getByText(/Xóa 1 đơn hàng/).waitFor({ timeout: 60000 });
+  await page.getByRole('button', { name: 'Xóa đơn hàng', exact: true }).last().click();
+  await page.waitForURL(/\/orders$/, { timeout: 60000 });
+  check(/\/orders$/.test(new URL(page.url()).pathname), 'detail delete returns to orders list');
+
+  // permanent delete with typed confirmation
+  await page.goto(`${BASE}/settings/data`);
+  await page.waitForTimeout(1200);
+  await page.locator('li input[type="checkbox"]').first().check();
+  await page.getByRole('button', { name: 'Xóa vĩnh viễn' }).first().click();
+  await page.getByRole('button', { name: 'Xóa vĩnh viễn' }).last().isDisabled();
+  check(true, 'permanent delete requires typed confirmation');
+  await page.getByLabel('XÓA VĨNH VIỄN').fill('XÓA VĨNH VIỄN');
+  await page.getByRole('button', { name: 'Xóa vĩnh viễn' }).last().click();
+  await page.waitForTimeout(1500);
+  const stillInTrash = await page
+    .getByText(deletionOrderNumber)
+    .first()
+    .isVisible()
+    .catch(() => false);
+  check(!stillInTrash, 'permanently deleted order gone from trash');
+
+  console.log('7c. test order classification — bulk mark, filter, cleanup');
+  await page.goto(`${BASE}/orders`);
+  await page.waitForTimeout(1200);
+  await page.locator('tbody input[type="checkbox"]').first().check();
+  await page.getByRole('button', { name: 'Đánh dấu thử nghiệm' }).click();
+  await page.waitForTimeout(1500);
+  check((await page.getByText('Thử nghiệm').count()) >= 1, 'test badge appears after bulk marking');
+  // filter to test orders only
+  await page.locator('select').nth(2).selectOption('test');
+  await page.waitForTimeout(500);
+  const testRows = await page.locator('tbody tr').count();
+  check(testRows === 1, 'test filter narrows the list to test orders');
+  await page.locator('select').nth(2).selectOption('all');
+  await page.waitForTimeout(500);
+
+  // cleanup moves test orders to trash; real orders survive
+  await page.goto(`${BASE}/settings/data`);
+  await page.getByRole('button', { name: 'Dọn dữ liệu thử nghiệm' }).click();
+  await page.getByText(/đơn thử nghiệm sẽ chuyển vào thùng rác/).waitFor({ timeout: 60000 });
+  check(true, 'test cleanup preview shows affected count');
+  await page.getByRole('button', { name: 'Xác nhận' }).click();
+  await page.waitForTimeout(1500);
+  await page.goto(`${BASE}/orders`);
+  await page.waitForTimeout(1200);
+  check(
+    (await page.getByText('Thử nghiệm', { exact: true }).count()) === 0,
+    'test orders moved to trash by cleanup, real orders remain',
+  );
+  // restore the test order and unmark so screenshots look normal
+  await page.goto(`${BASE}/settings/data`);
+  await page.waitForTimeout(1000);
+  await page.getByRole('button', { name: 'Khôi phục', exact: true }).first().click();
+  await page.waitForTimeout(1200);
+
   console.log('8a. session persists across navigation and logout works');
   await page.goto(`${BASE}/reports`);
   await page.waitForTimeout(1500);

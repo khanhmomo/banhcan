@@ -150,6 +150,7 @@ async function buildOrderFields(
     items,
     feeCents: input.feeCents,
     discountCents: input.discountCents,
+    isTest: input.isTest || undefined,
     currency: 'USD' as const,
   };
   orderTotalCents(fields);
@@ -286,6 +287,7 @@ export async function updateOrder(actor: Session, orderIdInput: unknown, rawInpu
   const db = await getDb();
   const existing = await ordersCollection(db).findOne({ _id: new ObjectId(orderId) });
   if (!existing) throw notFound('Order not found');
+  if (existing.deletedAt) throw conflict('Cannot edit a deleted order');
   if (existing.state !== 'open') throw conflict('Only unassigned open orders can be edited in M1');
   const fields = await buildOrderFields(input, existing.items);
   const payments = await db
@@ -402,6 +404,7 @@ export async function resolveOrderLocation(
   const db = await getDb();
   const existing = await ordersCollection(db).findOne({ _id: new ObjectId(orderId) });
   if (!existing) throw notFound('Order not found');
+  if (existing.deletedAt) throw conflict('Cannot resolve location on a deleted order');
   if (existing.state === 'canceled') throw conflict('Cannot resolve location on a canceled order');
   if (existing.state === 'delivered' || existing.state === 'picked_up') {
     throw conflict('Order is already fulfilled');
@@ -480,6 +483,7 @@ export async function adoptSavedLocation(
   const db = await getDb();
   const existing = await ordersCollection(db).findOne({ _id: new ObjectId(orderId) });
   if (!existing) throw notFound('Order not found');
+  if (existing.deletedAt) throw conflict('Cannot update a deleted order');
   if (existing.state !== 'open') throw conflict('Only open orders can adopt location updates');
   const snapshot = existing.locationSnapshot;
   if (!snapshot?.locationId) throw conflict('Order is not linked to a saved location');
@@ -524,7 +528,10 @@ export async function getOrder(orderIdInput: unknown) {
 
 export async function listOrdersWithPayments(businessDate: string) {
   const db = await getDb();
-  const orders = await ordersCollection(db).find({ businessDate }).sort({ createdAt: 1 }).toArray();
+  const orders = await ordersCollection(db)
+    .find({ businessDate, deletedAt: { $exists: false } })
+    .sort({ createdAt: 1 })
+    .toArray();
   const payments = await listPaymentsForOrders(orders.map((order) => order._id));
   const byOrder = new Map<string, PaymentEventDocument[]>();
   for (const payment of payments) {
@@ -542,7 +549,7 @@ export async function listOrdersWithPayments(businessDate: string) {
 export async function listCustomerOrders(customerIdInput: unknown, limit = 25) {
   const customerId = objectIdSchema.parse(customerIdInput);
   return ordersCollection(await getDb())
-    .find({ customerId: new ObjectId(customerId) })
+    .find({ customerId: new ObjectId(customerId), deletedAt: { $exists: false } })
     .sort({ businessDate: -1, createdAt: -1 })
     .limit(Math.min(limit, 100))
     .toArray();

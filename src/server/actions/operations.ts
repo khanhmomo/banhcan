@@ -23,6 +23,16 @@ import {
   updateLocation,
 } from '@/server/services/locations';
 import { recordPayment, recordRefund } from '@/server/services/payments';
+import {
+  cleanupTestOrders,
+  deleteOrders,
+  exportBackup,
+  markOrdersTest,
+  permanentDeleteOrders,
+  previewDeleteOrders,
+  previewTestCleanup,
+  restoreOrders,
+} from '@/server/services/deletion';
 
 export type ActionResult = { ok: true; id?: string } | { ok: false; error: string };
 
@@ -236,4 +246,78 @@ export async function unarchiveLocationAction(locationId: string): Promise<Actio
   } catch (error) {
     return toErrorResult(error);
   }
+}
+
+export async function deleteOrdersAction(orderIds: string[]): Promise<ActionResult> {
+  try {
+    const actor = await requireSession();
+    await deleteOrders(actor, orderIds);
+    refresh();
+    return { ok: true };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function previewDeleteOrdersAction(orderIds: string[]) {
+  await requireSession();
+  return previewDeleteOrders(orderIds);
+}
+
+export async function restoreOrdersAction(orderIds: string[]): Promise<ActionResult> {
+  try {
+    const actor = await requireSession();
+    await restoreOrders(actor, orderIds);
+    refresh();
+    return { ok: true };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function permanentDeleteOrdersAction(orderIds: string[]): Promise<ActionResult> {
+  try {
+    const actor = await requireSession();
+    await permanentDeleteOrders(actor, orderIds);
+    refresh();
+    return { ok: true };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function markOrdersTestAction(
+  orderIds: string[],
+  isTest: boolean,
+): Promise<ActionResult> {
+  try {
+    const actor = await requireSession();
+    await markOrdersTest(actor, orderIds, isTest);
+    refresh();
+    return { ok: true };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function cleanupTestOrdersAction(): Promise<ActionResult> {
+  try {
+    const actor = await requireSession();
+    await cleanupTestOrders(actor);
+    refresh();
+    return { ok: true };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function previewTestCleanupAction() {
+  await requireSession();
+  return previewTestCleanup();
+}
+
+export async function exportBackupAction(): Promise<string> {
+  await requireSession();
+  const backup = await exportBackup();
+  return JSON.stringify(backup);
 }

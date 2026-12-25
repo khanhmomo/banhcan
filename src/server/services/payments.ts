@@ -97,6 +97,7 @@ async function insertPaymentWithLedgerLock({
   const orders = db.collection<OrderDocument>('orders');
   const order = await orders.findOne({ _id: input.orderId }, { session });
   if (!order) throw notFound('Order not found');
+  if (order.deletedAt) throw conflict('Cannot record payment on a deleted order');
   if (order.state === 'canceled') throw conflict('Cannot record payment on a canceled order');
 
   const netCollected = await netPaymentsInTransaction(db, input.orderId, session);

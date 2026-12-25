@@ -54,6 +54,8 @@ npm run format:check
 
 Open http://localhost:3000. `/` redirects to `/orders`.
 
+**Production**: https://banhcan.ktprod.com — canonical metadata, PWA scope, and deployment configuration target this domain; localhost remains the development environment.
+
 ## Environment configuration
 
 Copy `.env.example` to `.env.local` and fill in the values below. **Never commit `.env.local` or paste credentials into chat.**

@@ -97,6 +97,7 @@ export type OrderDto = {
   feeCents: number;
   discountCents: number;
   state: OrderDocument['state'];
+  isTest: boolean;
   version: number;
   createdAt: string;
   canceledAt?: string;
@@ -160,6 +161,7 @@ export function orderDto(order: OrderDocument): OrderDto {
     feeCents: order.feeCents,
     discountCents: order.discountCents,
     state: order.state,
+    isTest: order.isTest ?? false,
     version: order.version,
     createdAt: order.createdAt.toISOString(),
     canceledAt: order.canceledAt?.toISOString(),

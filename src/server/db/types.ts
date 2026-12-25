@@ -139,6 +139,14 @@ export type OrderDocument = {
   fulfilledAt?: Date;
   canceledAt?: Date;
   cancellationReason?: string;
+  /** Soft deletion — recoverable through the trash. Payment events and audit
+   * history are always preserved; operational views and reports exclude
+   * deleted orders. */
+  deletedAt?: Date;
+  deletedBy?: string;
+  /** Test-order classification. Never set automatically on existing records;
+   * excluded from business reports by default. */
+  isTest?: boolean;
 };
 
 export type PaymentEventDocument = {

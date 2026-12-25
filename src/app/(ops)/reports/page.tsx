@@ -27,7 +27,7 @@ function shortDay(date: string) {
 export default async function ReportsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ date?: string }>;
+  searchParams: Promise<{ date?: string; test?: string }>;
 }) {
   await requireSession();
   const params = await searchParams;
@@ -41,16 +41,35 @@ export default async function ReportsPage({
     );
   }
 
+  const includeTest = params.test === '1';
   const [report, trend, outstanding] = await Promise.all([
-    dailyReport(date),
-    receiptsTrend(date, 7),
-    listOutstandingOrders(),
+    dailyReport(date, { includeTest }),
+    receiptsTrend(date, 7, { includeTest }),
+    listOutstandingOrders(50, { includeTest }),
   ]);
   const trendMax = Math.max(...trend.map((day) => Math.abs(day.cents)), 1);
 
   return (
     <div>
-      <PageHeader title={vi.reports.title} actions={<DateNav />} />
+      <PageHeader
+        title={vi.reports.title}
+        actions={
+          <>
+            <Link
+              href={`/reports?date=${date}${includeTest ? '' : '&test=1'}`}
+              className={
+                includeTest
+                  ? 'h-9 rounded-md border border-primary/40 bg-primary/10 px-2.5 text-xs font-medium text-primary outline-none hover:bg-primary/15 focus-visible:ring-2 focus-visible:ring-ring inline-flex items-center'
+                  : 'h-9 rounded-md border border-border bg-card px-2.5 text-xs font-medium text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring inline-flex items-center'
+              }
+              aria-pressed={includeTest}
+            >
+              {vi.reports.includeTest}
+            </Link>
+            <DateNav />
+          </>
+        }
+      />
       {/* Primary financial figures — explicit definitions and scopes */}
       <div className="mb-4 grid grid-cols-1 divide-y divide-border overflow-hidden rounded-lg border border-border bg-card sm:grid-cols-3 sm:divide-x sm:divide-y-0">
         <div className="px-4 py-3.5">

@@ -33,6 +33,7 @@ export async function setKitchenUnitState(
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const order = await orders.findOne({ _id: new ObjectId(orderId) });
     if (!order) throw notFound('Order not found');
+    if (order.deletedAt) throw conflict('Cannot change kitchen state on a deleted order');
     if (order.state === 'canceled')
       throw conflict('Cannot change kitchen state on a canceled order');
     const item = order.items.find((candidate) => candidate.itemId === itemId);

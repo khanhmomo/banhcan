@@ -5,6 +5,7 @@ import { ExternalLink, MapPin, Pencil, TriangleAlert } from 'lucide-react';
 
 import { ConfigurationNotice } from '@/components/operations/configuration-notice';
 import { OrderActions } from '@/components/operations/forms/order-actions';
+import { DeleteOrderPanel } from '@/components/operations/forms/delete-order-panel';
 import { PaymentPanel } from '@/components/operations/forms/payment-panel';
 import { ResolveLocationPanel } from '@/components/operations/forms/resolve-location-panel';
 import { Button } from '@/components/ui/button';
@@ -74,6 +75,16 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           >
             {STATE_LABELS[order.state]}
           </span>
+          {order.deletedAt ? (
+            <span className="rounded-sm bg-destructive/10 px-1.5 py-0.5 text-xs font-medium text-destructive">
+              {vi.dataManagement.trashTitle}
+            </span>
+          ) : null}
+          {order.isTest ? (
+            <span className="rounded-sm bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-800">
+              {vi.orders.testBadge}
+            </span>
+          ) : null}
         </div>
         {order.state === 'open' ? (
           <Button asChild variant="outline" size="sm" className="h-8">
@@ -304,6 +315,9 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
             version={order.version}
             state={order.state}
           />
+          {!order.deletedAt && !order.tripId && order.state !== 'assigned' ? (
+            <DeleteOrderPanel orderId={order._id.toString()} />
+          ) : null}
 
           <p className="text-xs text-muted-foreground">
             {vi.orderDetail.createdAt} {formatDateTime(order.createdAt.toISOString())} · v

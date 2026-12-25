@@ -11,7 +11,11 @@ const inter = Inter({
   variable: '--font-inter',
 });
 
+const productionUrl = new URL('https://banhcan.ktprod.com');
+
 export const metadata: Metadata = {
+  metadataBase: productionUrl,
+  alternates: { canonical: '/' },
   applicationName: 'Bánh căn Cô My',
   title: {
     default: 'Bánh căn Cô My',

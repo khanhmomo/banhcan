@@ -61,3 +61,10 @@ Three actions to finish standard job: mark prepared, mark packed, confirm delive
 ## Localization
 
 The application is Vietnamese-only for all user-facing surfaces (navigation, actions, statuses, validation, notifications, empty states). Canonical terminology: Đơn hàng (orders), Khách hàng (customers), Bếp (kitchen), Giao hàng (delivery), Doanh thu (reports), Sổ địa chỉ (address book), Khay lớn (party tray), Phần nhỏ (individual portion), Bổ sung vị trí (resolve location), Còn phải thu (outstanding balance). Dates display as DD/MM/YYYY; currency remains USD. Proper names, addresses, and user-entered content are never translated.
+
+## Order deletion and data management
+
+- **Xóa đơn hàng** (delete) is separate from **Hủy đơn hàng** (cancel). Deleting moves an order to the trash: it disappears from order lists, kitchen, delivery, customer history, and all reports. Money already collected stays in the books as financial records — deleting is never a refund.
+- Orders can be selected individually or in bulk on the Orders page; bulk deletion previews the affected count and amounts (total, collected, outstanding) before confirmation. Orders in an active delivery trip cannot be deleted.
+- **Cài đặt → Quản lý dữ liệu** contains: **Thùng rác** (restore individual or multiple orders — restoration is exact, no duplicated payments; permanent deletion requires typing XÓA VĨNH VIỄN and retains financial records for accounting), **Dọn dữ liệu thử nghiệm** (moves all explicitly test-marked orders to the trash with preview; real orders are never touched), and **Xuất bản sao lưu dữ liệu** (full JSON backup download).
+- Orders may be classified **Đơn hàng thật** / **Đơn thử nghiệm** at creation (details section) or in bulk. Test orders carry an amber badge, are filterable on the Orders page, and are excluded from reports unless the "Bao gồm đơn thử nghiệm" toggle is enabled. Existing orders are never automatically classified as test.

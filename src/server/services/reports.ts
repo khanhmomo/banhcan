@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { ObjectId } from 'mongodb';
+
 import { getDb } from '@/server/db/mongo';
 import type { OrderDocument, PaymentEventDocument } from '@/server/db/types';
 import { businessDate as toBusinessDate } from '@/domain/operations';
@@ -11,15 +13,57 @@ import {
 } from '@/server/services/payments';
 import { chicagoLocalToUtc } from '@/server/services/time';
 
+type ReportOptions = { includeTest?: boolean };
+
+/**
+ * Reports derive every value live from underlying orders and payment events.
+ * Eligibility rules: soft-deleted orders (and events belonging to them, or to
+ * permanently deleted orders) never contribute; test orders are excluded
+ * unless explicitly included. Because nothing is aggregated or cached,
+ * deleting or restoring an order recalculates every report automatically —
+ * including payments recorded on dates different from the order date.
+ */
+function orderEligibleForReports(
+  order: Pick<OrderDocument, 'deletedAt' | 'isTest'> | undefined,
+  includeTest: boolean,
+) {
+  if (!order) return false; // permanently deleted or unknown order
+  if (order.deletedAt) return false;
+  if (!includeTest && order.isTest) return false;
+  return true;
+}
+
+async function filterEligibleEvents(
+  events: PaymentEventDocument[],
+  includeTest: boolean,
+): Promise<PaymentEventDocument[]> {
+  if (events.length === 0) return events;
+  const db = await getDb();
+  const orderIds = [...new Set(events.map((event) => event.orderId.toString()))].map(
+    (id) => new ObjectId(id),
+  );
+  const orders = await db
+    .collection<OrderDocument>('orders')
+    .find({ _id: { $in: orderIds } }, { projection: { deletedAt: 1, isTest: 1 } })
+    .toArray();
+  const byId = new Map(orders.map((order) => [order._id.toString(), order]));
+  return events.filter((event) =>
+    orderEligibleForReports(byId.get(event.orderId.toString()), includeTest),
+  );
+}
+
 function addDays(businessDate: string, days: number) {
   const [year, month, day] = businessDate.split('-').map(Number);
   const date = new Date(Date.UTC(year, month - 1, day + days));
   return date.toISOString().slice(0, 10);
 }
 
-export async function dailyReport(businessDate: string) {
+export async function dailyReport(businessDate: string, options: ReportOptions = {}) {
+  const includeTest = options.includeTest ?? false;
   const rows = await listOrdersWithPayments(businessDate);
-  const active = rows.filter((row) => row.order.state !== 'canceled');
+  const active = rows.filter(
+    (row) => row.order.state !== 'canceled' && (includeTest || !row.order.isTest),
+  );
   const bookedCents = active.reduce((sum, row) => sum + row.totalCents, 0);
   const outstandingCents = active.reduce((sum, row) => sum + Math.max(row.balanceCents, 0), 0);
   const portions = active.reduce(
@@ -35,13 +79,14 @@ export async function dailyReport(businessDate: string) {
 
   const startUtc = chicagoLocalToUtc(businessDate, '00:00');
   const endUtc = chicagoLocalToUtc(addDays(businessDate, 1), '00:00');
-  const events = await (
+  const rawEvents = await (
     await getDb()
   )
     .collection<PaymentEventDocument>('paymentEvents')
     .find({ receivedAt: { $gte: startUtc, $lt: endUtc } })
     .sort({ receivedAt: 1 })
     .toArray();
+  const events = await filterEligibleEvents(rawEvents, includeTest);
 
   const receiptsByMethod: Record<string, number> = { cash: 0, zelle: 0, venmo: 0, other: 0 };
   const refundsByMethod: Record<string, number> = { cash: 0, zelle: 0, venmo: 0, other: 0 };
@@ -50,9 +95,14 @@ export async function dailyReport(businessDate: string) {
     else refundsByMethod[event.method] += event.cents;
   }
 
+  const canceledCount = rows.filter(
+    (row) => row.order.state === 'canceled' && (includeTest || !row.order.isTest),
+  ).length;
+  const testCount = rows.filter((row) => row.order.isTest && row.order.state !== 'canceled').length;
   return {
     orderCount: active.length,
-    canceledCount: rows.length - active.length,
+    canceledCount,
+    testCount,
     bookedCents,
     outstandingCents,
     portions,
@@ -64,15 +114,20 @@ export async function dailyReport(businessDate: string) {
   };
 }
 
-export async function receiptsTrend(endBusinessDate: string, days = 7) {
+export async function receiptsTrend(
+  endBusinessDate: string,
+  days = 7,
+  options: ReportOptions = {},
+) {
   const startUtc = chicagoLocalToUtc(addDays(endBusinessDate, -(days - 1)), '00:00');
   const endUtc = chicagoLocalToUtc(addDays(endBusinessDate, 1), '00:00');
-  const events = await (
+  const rawEvents = await (
     await getDb()
   )
     .collection<PaymentEventDocument>('paymentEvents')
     .find({ receivedAt: { $gte: startUtc, $lt: endUtc } })
     .toArray();
+  const events = await filterEligibleEvents(rawEvents, options.includeTest ?? false);
 
   const totals = new Map<string, number>();
   for (let offset = days - 1; offset >= 0; offset -= 1) {
@@ -86,11 +141,15 @@ export async function receiptsTrend(endBusinessDate: string, days = 7) {
   return [...totals.entries()].map(([date, cents]) => ({ date, cents }));
 }
 
-export async function listOutstandingOrders(limit = 50) {
+export async function listOutstandingOrders(limit = 50, options: ReportOptions = {}) {
   const db = await getDb();
   const orders = await db
     .collection<OrderDocument>('orders')
-    .find({ state: { $ne: 'canceled' } })
+    .find({
+      state: { $ne: 'canceled' },
+      deletedAt: { $exists: false },
+      ...(options.includeTest ? {} : { isTest: { $ne: true } }),
+    })
     .sort({ businessDate: -1, createdAt: -1 })
     .limit(200)
     .toArray();

@@ -1,10 +1,17 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useMemo, useState, useTransition } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, MapPin, Search } from 'lucide-react';
 
 import { formatCents } from '@/lib/money';
+import {
+  deleteOrdersAction,
+  markOrdersTestAction,
+  previewDeleteOrdersAction,
+} from '@/server/actions/operations';
+import type { DeletePreview } from '@/server/services/deletion';
 import { vi } from '@/lib/vi';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
@@ -26,6 +33,7 @@ export type OrderRow = {
   windowStart?: string;
   windowEnd?: string;
   needsAddress?: boolean;
+  isTest?: boolean;
 };
 
 type PaymentStatus = 'paid' | 'partial' | 'unpaid' | 'canceled';
@@ -76,12 +84,21 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
   const [fulfillmentFilter, setFulfillmentFilter] = useState<'all' | 'delivery' | 'pickup'>('all');
   const [sortKey, setSortKey] = useState<SortKey>('time');
   const [sortAsc, setSortAsc] = useState(true);
+  const [testFilter, setTestFilter] = useState<'all' | 'real' | 'test'>('all');
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [preview, setPreview] = useState<DeletePreview | null>(null);
+  const [actionError, setActionError] = useState('');
+  const [pending, startTransition] = useTransition();
+  const router = useRouter();
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = rows.filter((row) => {
       if (paymentFilter !== 'all' && paymentStatus(row) !== paymentFilter) return false;
       if (fulfillmentFilter !== 'all' && row.fulfillment !== fulfillmentFilter) return false;
+      if (testFilter === 'real' && row.isTest) return false;
+      if (testFilter === 'test' && !row.isTest) return false;
       if (!q) return true;
       return (
         row.customerName.toLowerCase().includes(q) ||
@@ -108,7 +125,7 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
           return dir * (a.totalCents - b.totalCents);
       }
     });
-  }, [rows, query, paymentFilter, fulfillmentFilter, sortKey, sortAsc]);
+  }, [rows, query, paymentFilter, fulfillmentFilter, testFilter, sortKey, sortAsc]);
 
   function toggleSort(key: SortKey) {
     if (sortKey === key) {
@@ -117,6 +134,74 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
       setSortKey(key);
       setSortAsc(true);
     }
+  }
+
+  const filteredIds = useMemo(() => filtered.map((row) => row.id), [filtered]);
+  const allFilteredSelected = filteredIds.length > 0 && filteredIds.every((id) => selected.has(id));
+
+  function toggleSelect(id: string) {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleSelectAllFiltered() {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (allFilteredSelected) {
+        for (const id of filteredIds) next.delete(id);
+      } else {
+        for (const id of filteredIds) next.add(id);
+      }
+      return next;
+    });
+  }
+
+  function beginDelete() {
+    setActionError('');
+    setConfirmingDelete(true);
+    setPreview(null);
+    const ids = [...selected];
+    startTransition(async () => {
+      try {
+        setPreview(await previewDeleteOrdersAction(ids));
+      } catch {
+        setActionError(vi.common.genericError);
+      }
+    });
+  }
+
+  function confirmBulkDelete() {
+    setActionError('');
+    const ids = [...selected];
+    startTransition(async () => {
+      const result = await deleteOrdersAction(ids);
+      if (!result.ok) {
+        setActionError(result.error);
+        return;
+      }
+      setSelected(new Set());
+      setConfirmingDelete(false);
+      setPreview(null);
+      router.refresh();
+    });
+  }
+
+  function markTest(isTest: boolean) {
+    setActionError('');
+    const ids = [...selected];
+    startTransition(async () => {
+      const result = await markOrdersTestAction(ids, isTest);
+      if (!result.ok) {
+        setActionError(result.error);
+        return;
+      }
+      setSelected(new Set());
+      router.refresh();
+    });
   }
 
   function renderSortHeader(label: string, sortKeyName: SortKey, className?: string) {
@@ -143,12 +228,16 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
   }
 
   const filtersActive =
-    query.trim() !== '' || paymentFilter !== 'all' || fulfillmentFilter !== 'all';
+    query.trim() !== '' ||
+    paymentFilter !== 'all' ||
+    fulfillmentFilter !== 'all' ||
+    testFilter !== 'all';
 
   function resetFilters() {
     setQuery('');
     setPaymentFilter('all');
     setFulfillmentFilter('all');
+    setTestFilter('all');
   }
 
   const emptyMessage = rows.length ? vi.orders.emptyFiltered : vi.orders.empty;
@@ -192,6 +281,25 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
           <option value="delivery">{vi.fulfillment.delivery}</option>
           <option value="pickup">{vi.fulfillment.pickup}</option>
         </select>
+        <select
+          value={testFilter}
+          onChange={(event) => setTestFilter(event.target.value as typeof testFilter)}
+          aria-label={vi.dataManagement.testOrder}
+          className={selectClass}
+        >
+          <option value="all">{vi.orders.testFilterAll}</option>
+          <option value="real">{vi.orders.testFilterReal}</option>
+          <option value="test">{vi.orders.testFilterTest}</option>
+        </select>
+        {filtered.length > 0 ? (
+          <button
+            type="button"
+            onClick={toggleSelectAllFiltered}
+            className="h-9 rounded-md px-2 text-xs font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {vi.orders.selectAll}
+          </button>
+        ) : null}
         {filtersActive ? (
           <button
             type="button"
@@ -203,11 +311,124 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
         ) : null}
       </div>
 
+      {/* Bulk selection bar */}
+      {selected.size > 0 ? (
+        <div className="mb-3 rounded-lg border border-primary/30 bg-primary/5 px-3.5 py-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-medium text-foreground">
+              {vi.orders.selectedCount(selected.size)}
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5 sm:ml-auto">
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => markTest(true)}
+                className="h-8 rounded-md border border-border bg-card px-2.5 text-xs font-medium text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              >
+                {vi.orders.markTest}
+              </button>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => markTest(false)}
+                className="h-8 rounded-md border border-border bg-card px-2.5 text-xs font-medium text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              >
+                {vi.orders.unmarkTest}
+              </button>
+              {!confirmingDelete ? (
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={beginDelete}
+                  className="h-8 rounded-md bg-destructive px-2.5 text-xs font-medium text-white outline-none hover:bg-destructive/90 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                >
+                  {vi.orders.deleteSelected}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => {
+                  setSelected(new Set());
+                  setConfirmingDelete(false);
+                  setPreview(null);
+                }}
+                className="h-8 rounded-md px-2 text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              >
+                {vi.orders.clearSelection}
+              </button>
+            </div>
+          </div>
+
+          {confirmingDelete ? (
+            <div className="mt-2.5 rounded-md border border-destructive/25 bg-destructive/5 p-3">
+              <p className="text-sm font-medium text-foreground">
+                {preview
+                  ? vi.orders.bulkDeleteTitle(preview.deletableCount)
+                  : vi.orders.previewLoading}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">{vi.orders.bulkDeleteBody}</p>
+              {preview ? (
+                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums">
+                  <span>
+                    {vi.orders.bulkPreviewTotal}: <strong>{formatCents(preview.totalCents)}</strong>
+                  </span>
+                  <span>
+                    {vi.orders.bulkPreviewPaid}:{' '}
+                    <strong>{formatCents(preview.netPaidCents)}</strong>
+                  </span>
+                  <span>
+                    {vi.orders.bulkPreviewOutstanding}:{' '}
+                    <strong>{formatCents(preview.outstandingCents)}</strong>
+                  </span>
+                  {preview.blockedCount > 0 ? (
+                    <span className="text-destructive">
+                      {preview.blockedCount} đơn không thể xóa (đang trong chuyến giao)
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+              <div className="mt-2.5 flex gap-2">
+                <button
+                  type="button"
+                  disabled={pending || !preview || preview.deletableCount === 0}
+                  onClick={confirmBulkDelete}
+                  className="h-8 rounded-md bg-destructive px-3 text-xs font-medium text-white outline-none hover:bg-destructive/90 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                >
+                  {vi.orders.deleteConfirmAction}
+                </button>
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => {
+                    setConfirmingDelete(false);
+                    setPreview(null);
+                  }}
+                  className="h-8 rounded-md border border-border bg-card px-3 text-xs font-medium text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                >
+                  {vi.common.cancel}
+                </button>
+              </div>
+            </div>
+          ) : null}
+          {actionError ? <p className="mt-2 text-xs text-destructive">{actionError}</p> : null}
+        </div>
+      ) : null}
+
       {/* Desktop table */}
       <div className="hidden overflow-hidden rounded-lg border border-border bg-card lg:block">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border bg-muted/40">
+              <th className="w-10 px-3 py-2">
+                <input
+                  type="checkbox"
+                  checked={allFilteredSelected}
+                  onChange={toggleSelectAllFiltered}
+                  aria-label={vi.orders.selectAll}
+                  className="size-4 accent-primary"
+                />
+              </th>
               {renderSortHeader(vi.orders.columns.customer, 'customer')}
               {renderSortHeader(vi.orders.columns.window, 'time')}
               <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">
@@ -238,6 +459,15 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
                   )}
                 >
                   <td className="px-3 py-2.5">
+                    <input
+                      type="checkbox"
+                      checked={selected.has(row.id)}
+                      onChange={() => toggleSelect(row.id)}
+                      aria-label={`${vi.orders.selectAll} ${row.orderNumber}`}
+                      className="size-4 accent-primary"
+                    />
+                  </td>
+                  <td className="px-3 py-2.5">
                     <Link
                       href={`/orders/${row.id}`}
                       className="block rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -247,6 +477,11 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
                         title={row.customerName}
                       >
                         {row.customerName}
+                        {row.isTest ? (
+                          <span className="ml-1.5 rounded-sm bg-amber-100 px-1 py-0.5 text-[10px] font-medium text-amber-800">
+                            {vi.orders.testBadge}
+                          </span>
+                        ) : null}
                       </span>
                       <span className="block text-xs text-muted-foreground tabular-nums">
                         {row.orderNumber}
@@ -319,67 +554,83 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
           const kitchen = kitchenStatus(row);
           const canceled = row.state === 'canceled';
           return (
-            <Link
+            <div
               key={row.id}
-              href={`/orders/${row.id}`}
               className={cn(
-                'flex items-center gap-3 border-b border-border/60 px-3.5 py-3 outline-none last:border-0 focus-visible:bg-accent active:bg-accent',
+                'flex items-center gap-2.5 border-b border-border/60 px-3.5 py-3 last:border-0',
                 canceled && 'opacity-55',
               )}
             >
-              <div className="min-w-0 flex-1">
-                <div className="flex items-baseline justify-between gap-2">
-                  <span
-                    className="truncate text-sm font-medium text-foreground"
-                    title={row.customerName}
-                  >
-                    {row.customerName}
-                  </span>
-                  <span className="shrink-0 text-sm font-semibold tabular-nums">
-                    {formatCents(row.totalCents)}
-                  </span>
-                </div>
-                <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
-                  <span className="tabular-nums">#{row.orderNumber.split('-').pop()}</span>
-                  <span aria-hidden>·</span>
-                  <span className="truncate">{itemsSummary(row)}</span>
-                  {row.windowStart ? (
-                    <>
-                      <span aria-hidden>·</span>
-                      <span className="shrink-0 tabular-nums">{row.windowStart}</span>
-                    </>
-                  ) : null}
-                </div>
-                <div className="mt-1 flex items-center gap-2 text-xs">
-                  <span className={cn('font-medium', paymentTone[payment])}>
-                    {paymentLabel[payment]}
-                    {payment === 'partial' || payment === 'unpaid'
-                      ? row.balanceCents > 0
-                        ? ` · còn ${formatCents(row.balanceCents)}`
-                        : ''
-                      : ''}
-                  </span>
-                  <span aria-hidden className="text-border">
-                    ·
-                  </span>
-                  <span className={kitchenTone[kitchen]}>
-                    Bếp {row.packedCount}/{row.itemCount}
-                  </span>
-                  <span aria-hidden className="text-border">
-                    ·
-                  </span>
-                  <span className="text-muted-foreground">
-                    {vi.fulfillment[row.fulfillment as 'delivery' | 'pickup']}
-                  </span>
-                  {row.needsAddress ? (
-                    <span className="flex items-center gap-0.5 font-medium text-amber-700">
-                      <MapPin className="size-3" aria-hidden />
-                      {vi.location.shortWarning}
+              <input
+                type="checkbox"
+                checked={selected.has(row.id)}
+                onChange={() => toggleSelect(row.id)}
+                aria-label={`${vi.orders.selectAll} ${row.orderNumber}`}
+                className="size-4 shrink-0 accent-primary"
+              />
+              <Link
+                href={`/orders/${row.id}`}
+                className="flex min-w-0 flex-1 items-center gap-3 rounded-sm outline-none focus-visible:bg-accent active:bg-accent"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span
+                      className="truncate text-sm font-medium text-foreground"
+                      title={row.customerName}
+                    >
+                      {row.customerName}
+                      {row.isTest ? (
+                        <span className="ml-1 rounded-sm bg-amber-100 px-1 py-0.5 text-[10px] font-medium text-amber-800">
+                          {vi.orders.testBadge}
+                        </span>
+                      ) : null}
                     </span>
-                  ) : null}
+                    <span className="shrink-0 text-sm font-semibold tabular-nums">
+                      {formatCents(row.totalCents)}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
+                    <span className="tabular-nums">#{row.orderNumber.split('-').pop()}</span>
+                    <span aria-hidden>·</span>
+                    <span className="truncate">{itemsSummary(row)}</span>
+                    {row.windowStart ? (
+                      <>
+                        <span aria-hidden>·</span>
+                        <span className="shrink-0 tabular-nums">{row.windowStart}</span>
+                      </>
+                    ) : null}
+                  </div>
+                  <div className="mt-1 flex items-center gap-2 text-xs">
+                    <span className={cn('font-medium', paymentTone[payment])}>
+                      {paymentLabel[payment]}
+                      {payment === 'partial' || payment === 'unpaid'
+                        ? row.balanceCents > 0
+                          ? ` · còn ${formatCents(row.balanceCents)}`
+                          : ''
+                        : ''}
+                    </span>
+                    <span aria-hidden className="text-border">
+                      ·
+                    </span>
+                    <span className={kitchenTone[kitchen]}>
+                      Bếp {row.packedCount}/{row.itemCount}
+                    </span>
+                    <span aria-hidden className="text-border">
+                      ·
+                    </span>
+                    <span className="text-muted-foreground">
+                      {vi.fulfillment[row.fulfillment as 'delivery' | 'pickup']}
+                    </span>
+                    {row.needsAddress ? (
+                      <span className="flex items-center gap-0.5 font-medium text-amber-700">
+                        <MapPin className="size-3" aria-hidden />
+                        {vi.location.shortWarning}
+                      </span>
+                    ) : null}
+                  </div>
                 </div>
-              </div>
-            </Link>
+              </Link>
+            </div>
           );
         })}
         {!filtered.length ? (
