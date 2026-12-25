@@ -1,0 +1,32 @@
+# dependencies
+node_modules/
+
+# Next.js
+.next/
+out/
+
+# production/build artifacts
+build/
+coverage/
+*.tsbuildinfo
+
+# environment and secrets — never commit real credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Vercel/local tooling
+.vercel/
+
+# OS/editor
+.DS_Store
+*.swp
+
+# future test artifacts
+playwright-report/
+test-results/
+
+# local visual QA artifacts (may capture sensitive data in future workflows)
+artifacts/

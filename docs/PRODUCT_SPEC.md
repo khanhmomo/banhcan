@@ -1,0 +1,46 @@
+# Bánh Căn Ops — Product requirements
+Version 0.1 · proposed defaults for owner confirmation · USD · America/Chicago
+
+## Goal
+One shared source of truth for My (order intake and kitchen) and K (driver/operator), replacing message searches, handwritten lists and payment confusion. First usable release must support a real morning of split delivery trips. Vietnamese-first UI recommended with simple English labels where familiar; confirm with owner. Internal only; no public ordering or payment processing in MVP.
+
+## Roles and navigation
+- Owner/admin: all data and settings, audit, reports; invite/revoke access.
+- Kitchen/order operator: create/edit orders, customer lookup, preparation and packing, payment recording.
+- Driver: ready queue, trip planning, assigned stops, delivery/pickup confirmation, payment collection.
+- Role is server-enforced. My and K may both receive owner/operator permissions if approved. No shared passwords.
+- Mobile bottom navigation: Orders / Kitchen / Delivery / Reports; desktop sidebar; date picker persists; today shortcut; sticky action buttons. Large tap targets; avoid dense tables on phones. Color AND text for status. Driver interface should be used when parked. No distracting live tracking.
+
+## Order flow
+1. Pick fulfillment date in Houston timezone, search customer by normalized name/phone, or add customer. Take a snapshot of name, phone, delivery address and instructions per order to preserve history. Delivery address includes unit, city/state/ZIP and optional gate instructions. Pickup does not require address.
+2. Add party tray ($60) or individual ($15) quantity. Expand each physical portion into independently identified unit, with structured protein selection (regular/custom, beef only, no shrimp etc.) and free-text instructions. Group identical units for display but track each unit. Allow split quantities with differing notes. Do not make dietary claims; explicit allergy flags and cross-contact reminder; confirm special requests with kitchen.
+3. Show subtotal, delivery fee (default zero), optional discount (default zero), total, paid, balance. Prices snapshotted when ordered; store integer USD cents. Store payment events: amount, method (cash/Zelle/Venmo/other), recorded by, receivedAt, note, unique idempotency key. Cash/change policy explicit; never store card data. Payment is manually verified/recorded, not automatically assumed from a message.
+4. Optional requested delivery window (start/end local time), customer notes, order urgency, pickup/delivery. Validate date, quantities, phone and address; geocode address and surface ambiguous matches without silently guessing.
+5. Order number human-readable and unique per business; IDs globally unique. Server timestamps/audit. Edit before assignment; if a packed item is modified, reset affected item to pending, flag change and invalidate ready. Disallow silent edits while assigned; driver notified of exceptions; admin correction audited. Cancel unfulfilled orders with reason; handle refunds separately and do not erase financial history.
+
+## Kitchen display (KDS)
+- Selected date, sort by promised window then arrival/priority. Show total tray/individual counts and outstanding units by customization. Filter Pending / Preparing / Ready / Dispatched.
+- Card shows order number, customer, requested time, per-unit quantity/label/notes, and progress. Highly visible customizations and allergy flags. Explicit item transitions pending → prepared → packed. Reopen before assignment with audit. Ready derived only if all physical units packed and order open (not canceled/assigned/delivered).
+- Optional printing label layout: order ID, name, individual/tray, exact customization, count, QR internal ID optional. No phone/address on food label. Printing implementation can be browser print in Phase 2.
+- When packed, order enters delivery ready queue or pickup list automatically. Real-time update; avoid stale or lost state; backend is source of truth.
+
+## Delivery trip
+- Owner configures private base/origin and return address (no hardcoded home address). Single active trip per driver for MVP. Driver selects eligible Ready delivery orders, default all ready for selected date but editable; pickup never eligible. Show item counts, load checklist, missing address and expected due amounts.
+- Preview route from base/current confirmed location → selected stops → base using actual road routing, duration and traffic where supported; show sequence, ETA estimates, map and expected return. Respect delivery windows when practical. Route proposal remains advisory and if windows cannot all be met, warn and let driver reorder/adjust selection. Never claim shortest/optimal if provider or heuristic cannot prove it.
+- Confirm start: atomically claim all selected ready orders, create trip and ordered stop snapshots. Use transaction/conditional writes, unique active-trip index and idempotency key. Recheck date, readiness, eligibility, versions after route preview. New ready orders do not join an active trip.
+- Next stop card: customer name and order #, address, gate notes, phone, tap to call, launch navigation, per-unit handoff checklist with prominent custom notes, total/paid/balance, method + amount field. Provide copyable arrival message, never auto-send. Confirm delivery explicitly: confirm payment amount or explicit unpaid/partial reason, not auto-mark paid. Confirm in one transaction and advance. Duplicate request returns same result. Existing prepaid shows $0 due, no duplicate receipt. For failed delivery record reason; skip/reorder remaining stops only; first completed stops immutable. No need for customer tracking.
+- Return after last stop: trip state returning until K confirms end. End early requires confirmation and reason; release still-deliverable pending units to ready queue (or mark failed/returned for kitchen review if compromised). Delivered units remain delivered; report failed stops. Resume on reload/new session. Trip histories include ordered stops, timestamps, distances estimates, receipts and returned orders; route failures cannot prevent a manual sequence.
+- Re-optimize only remaining stops, from verified start to base. Validate provider output permutation; show before applying. Use traffic/road costs where possible. Group same address only as UI convenience; each order still independently delivered/paid.
+- Network outage: show stale indicator and last trip snapshot; MVP must not show unconfirmed writes as successful. Phase 2 queue offline operations with client-generated idempotency and conflict reconciliation. Never indiscriminately cache PII or secrets in service worker; sign-out purges local data. No customer data in analytics.
+
+## Dashboard and reporting
+- Order-date view: scheduled/booked sales (net of discount, plus fee), fulfilled sales, quantity by product, number of orders, cancellations, outstanding balance of scheduled orders; distinguish from deposited/collected money.
+- Receipt-date view: actual received money by local receipt date and method, refunds, net cash receipts, cash reconciliation; deposits from prior/future scheduled orders remain on actual payment date. Delivered-unpaid across all dates filter. Do not add booked sales and receipts. Display report definition and export CSV (neutralize spreadsheet formula injection).
+- Optional trip totals: payments actually logged during trip (not prepaid amount), cash vs electronic, failed stops.
+- Store UTC instants, order dates as YYYY-MM-DD in America/Chicago; DST test cases. Never derive scheduling from client clock alone.
+
+## Out of scope / future
+Customer website, online checkout, live delivery tracking, accounting integration, inventory, ingredient costs, kitchen printer hardware, automated SMS, offline conflicting writes. Owner confirms taxes/fees, refund policy, safety/handling & delivery policy separately. No production launch until operational requirements and access controls are verified.
+
+## UX acceptance
+Three actions to finish standard job: mark prepared, mark packed, confirm delivery/payment. Under pressure, clear large status labels; never bury custom instructions. Date switching never affects an active trip. No real data in fixtures or screenshots. Vietnamese/English choice is configurable once owner confirms.
