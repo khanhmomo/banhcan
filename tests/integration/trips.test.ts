@@ -85,7 +85,6 @@ async function planFor(orderIds: string[], extra: Record<string, unknown> = {}) 
     businessDate,
     orderIds,
     originText: '',
-    isTest: false,
     ...extra,
   });
 }
@@ -104,7 +103,6 @@ async function startFor(orderIds: string[], extra: Record<string, unknown> = {})
       polyline: proposal.polyline,
       manualOverride: proposal.manualSequence,
     },
-    isTest: proposal.isTest,
     creationIdempotencyKey: crypto.randomUUID(),
     ...extra,
   });
@@ -183,7 +181,7 @@ after(async () => {
   await replset?.stop();
 });
 
-test('eligibility: unresolved, unpacked, pickup, deleted, and test orders are rejected', async () => {
+test('eligibility: unresolved, unpacked, pickup, and deleted orders are rejected', async () => {
   // unresolved location
   const unresolvedId = await services.createOrder(
     driver,
@@ -214,15 +212,6 @@ test('eligibility: unresolved, unpacked, pickup, deleted, and test orders are re
   await services.deleteOrders(driver, [pickupId]);
   await services.deleteOrders(driver, [unresolvedId]);
 
-  // test orders cannot mix into real trips
-  const testOrderId = await services.createOrder(driver, orderInput({ isTest: true }));
-  await makeReady(testOrderId);
-  await assert.rejects(planFor([testOrderId]), /not eligible/);
-  // but they can form their own test trip
-  const testProposal = await planFor([testOrderId], { isTest: true });
-  assert.equal(testProposal.isTest, true);
-  assert.equal(testProposal.stops.length, 1);
-  await services.deleteOrders(driver, [testOrderId]);
 });
 
 test('plan includes counts, money totals, and uses the configured origin', async () => {
@@ -477,7 +466,11 @@ test('skip, resume, return, and kitchen-review release lifecycle', async () => {
     exceptionType: 'customer_unavailable',
     reason: 'khách không có nhà',
   });
-  const returnedOrder = await services.getOrder(second.orderId.toString() === b ? b : b);
+  // the fake provider orders stops by id hash — derive identities from the
+  // stops rather than assuming creation order
+  const secondOrderId = second.orderId.toString();
+  const firstOrderId = first.orderId.toString();
+  const returnedOrder = await services.getOrder(secondOrderId);
   assert.equal(returnedOrder.state, 'open', 'order released from trip');
   assert.equal(returnedOrder.tripId, undefined);
   assert.ok(returnedOrder.deliveryReturn, 'marked for kitchen review');
@@ -498,14 +491,15 @@ test('skip, resume, return, and kitchen-review release lifecycle', async () => {
   await services.endTrip(driver, { tripId: started.tripId, expectedVersion: current!.version });
 
   // after release, the order becomes eligible again
-  await assert.rejects(planFor([b]), /not eligible/);
-  await services.releaseReturnedOrder(driver, b);
-  const released = await services.getOrder(b);
+  await assert.rejects(planFor([secondOrderId]), /not eligible/);
+  await services.releaseReturnedOrder(driver, secondOrderId);
+  const released = await services.getOrder(secondOrderId);
   assert.equal(released.deliveryReturn, undefined);
-  const proposal = await planFor([b]);
+  const proposal = await planFor([secondOrderId]);
   assert.equal(proposal.stops.length, 1);
   // clean up: don't actually start, delete
-  await services.deleteOrders(driver, [b]);
+  await services.deleteOrders(driver, [secondOrderId]);
+  void firstOrderId;
 });
 
 test('reorder validation and reoptimization preserve completed stops', async () => {
@@ -670,7 +664,6 @@ test('missing credentials fall back to explicitly labeled manual sequence', asyn
     const proposal = await services.planTrip(driver, {
       businessDate,
       orderIds: [a],
-      isTest: false,
     });
     assert.equal(proposal.provider, 'manual');
     assert.equal(proposal.optimized, false);

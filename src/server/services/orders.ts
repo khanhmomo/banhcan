@@ -150,7 +150,6 @@ async function buildOrderFields(
     items,
     feeCents: input.feeCents,
     discountCents: input.discountCents,
-    isTest: input.isTest || undefined,
     currency: 'USD' as const,
   };
   orderTotalCents(fields);

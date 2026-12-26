@@ -1,8 +1,7 @@
-// Adds a small set of clearly-marked TEST orders with real Houston addresses
-// to the operational database, so the family can try the M3 trip flow —
-// planning, map preview, active trip — with realistic geography. Everything
-// is classified as Đơn thử nghiệm and can be removed in one action through
-// Cài đặt → Quản lý dữ liệu → Dọn dữ liệu thử nghiệm.
+// Adds a small set of demo orders with real Houston addresses to the
+// operational database, so the family can try the trip flow — planning, map
+// preview, active trip — with realistic geography. They are ordinary orders
+// and can be deleted individually or in bulk like any other order.
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
@@ -34,7 +33,7 @@ function businessDateToday(): string {
 
 const demo = [
   {
-    customer: { displayName: 'Cô Lan (Thử nghiệm)', phone: '7135559901' },
+    customer: { displayName: 'Cô Lan (Demo)', phone: '7135559901' },
     address: '10720 Bellaire Blvd, Houston, TX 77072',
     items: [
       { productSku: 'TRAY' as const, proteinOption: 'regular' as const, note: '', allergyFlag: false },
@@ -46,7 +45,7 @@ const demo = [
     method: 'zelle' as const,
   },
   {
-    customer: { displayName: 'Anh Tuấn (Thử nghiệm)', phone: '8325559902' },
+    customer: { displayName: 'Anh Tuấn (Demo)', phone: '8325559902' },
     address: '1000 Main St, Houston, TX 77002',
     items: [
       { productSku: 'TRAY' as const, proteinOption: 'regular' as const, note: '', allergyFlag: false },
@@ -64,7 +63,7 @@ const demo = [
     method: 'cash' as const,
   },
   {
-    customer: { displayName: 'Chị Hương (Thử nghiệm)', phone: '2815559903' },
+    customer: { displayName: 'Chị Hương (Demo)', phone: '2815559903' },
     address: '6100 Main St, Houston, TX 77005',
     items: [
       { productSku: 'INDIVIDUAL' as const, proteinOption: 'regular' as const, note: '', allergyFlag: false },
@@ -77,7 +76,7 @@ const demo = [
     method: 'cash' as const,
   },
   {
-    customer: { displayName: 'Chú Đức (Thử nghiệm)', phone: '3465559904' },
+    customer: { displayName: 'Chú Đức (Demo)', phone: '3465559904' },
     address: '8400 Kirby Dr, Houston, TX 77054',
     items: [
       { productSku: 'TRAY' as const, proteinOption: 'regular' as const, note: '', allergyFlag: false },
@@ -87,6 +86,24 @@ const demo = [
     instructions: 'Cổng sau, gọi khi tới nơi',
     payRatio: 0,
     method: 'venmo' as const,
+  },
+  {
+    customer: { displayName: 'Bác Sáu (Demo)', phone: '7135559905' },
+    address: '2600 Louisiana St, Houston, TX 77006',
+    items: [
+      { productSku: 'TRAY' as const, proteinOption: 'regular' as const, note: '', allergyFlag: false },
+      {
+        productSku: 'INDIVIDUAL' as const,
+        proteinOption: 'beef_only' as const,
+        note: 'Không rau sống',
+        allergyFlag: false,
+      },
+    ],
+    windowStart: '12:00',
+    windowEnd: '13:00',
+    instructions: 'Nhà mặt tiền, bấm chuông cửa',
+    payRatio: 1,
+    method: 'cash' as const,
   },
 ];
 
@@ -149,7 +166,6 @@ async function main() {
       items: spec.items,
       feeCents: 0,
       discountCents: 0,
-      isTest: true,
     });
 
     // Geocoding runs during creation when the server key exists; verify it worked.
@@ -184,10 +200,9 @@ async function main() {
   }
 
   console.log('');
-  console.log('Done — 4 test delivery orders are packed and ready:');
-  console.log('  • Giao hàng → section "Đơn thử nghiệm" (amber dashed box at the bottom)');
-  console.log('  • Select them → Lên lộ trình → real Google Maps optimization + interactive map');
-  console.log('  • Cleanup afterwards: Cài đặt → Quản lý dữ liệu → Dọn dữ liệu thử nghiệm');
+  console.log(`Done — ${demo.length} demo delivery orders are packed and ready:`);
+  console.log('  • Giao hàng → Chờ giao hàng → Lên lộ trình → real Google Maps optimization + map');
+  console.log('  • They are ordinary orders — delete them individually or in bulk like any other');
 }
 
 await main();

@@ -81,7 +81,6 @@ type PersistedState = {
   items: ItemDraft[];
   fee: string;
   discount: string;
-  isTest: boolean;
   depositEnabled: boolean;
   depositAmount: string;
   depositMethod: 'cash' | 'zelle' | 'venmo' | 'other';
@@ -191,7 +190,6 @@ export function OrderForm({
     persisted?.discount ?? centsToDollars(order?.discountCents ?? 0),
   );
 
-  const [isTest, setIsTest] = useState(persisted?.isTest ?? order?.isTest ?? false);
   const [depositEnabled, setDepositEnabled] = useState(persisted?.depositEnabled ?? false);
   const [depositAmount, setDepositAmount] = useState(persisted?.depositAmount ?? '');
   const [depositMethod, setDepositMethod] = useState<'cash' | 'zelle' | 'venmo' | 'other'>(
@@ -224,7 +222,6 @@ export function OrderForm({
       items,
       fee,
       discount,
-      isTest,
       depositEnabled,
       depositAmount,
       depositMethod,
@@ -272,8 +269,7 @@ export function OrderForm({
         items,
         fee,
         discount,
-        isTest,
-        depositEnabled,
+          depositEnabled,
         depositAmount,
         depositMethod,
         detailsOpen,
@@ -301,7 +297,6 @@ export function OrderForm({
     items,
     fee,
     discount,
-    isTest,
     depositEnabled,
     depositAmount,
     depositMethod,
@@ -422,8 +417,7 @@ export function OrderForm({
         })),
         feeCents: dollarsToCents(fee),
         discountCents: dollarsToCents(discount),
-        isTest,
-      };
+        };
       if (fulfillment === 'delivery') {
         payload.locationText = location.text;
         if (location.locationId) payload.locationId = location.locationId;
@@ -966,15 +960,6 @@ export function OrderForm({
                     aria-label={vi.orderForm.orderNotes}
                     className="h-9 text-sm"
                   />
-                  <label className="flex cursor-pointer items-center gap-2 py-0.5 text-xs font-medium text-muted-foreground">
-                    <input
-                      type="checkbox"
-                      checked={isTest}
-                      onChange={(event) => setIsTest(event.target.checked)}
-                      className="size-4 accent-primary"
-                    />
-                    {vi.orderForm.testOrder}
-                  </label>
                 </div>
               ) : null}
             </div>

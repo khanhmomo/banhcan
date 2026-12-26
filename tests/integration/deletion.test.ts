@@ -19,8 +19,6 @@ let services: {
   deleteOrders: typeof import('../../src/server/services/deletion.ts').deleteOrders;
   restoreOrders: typeof import('../../src/server/services/deletion.ts').restoreOrders;
   permanentDeleteOrders: typeof import('../../src/server/services/deletion.ts').permanentDeleteOrders;
-  markOrdersTest: typeof import('../../src/server/services/deletion.ts').markOrdersTest;
-  cleanupTestOrders: typeof import('../../src/server/services/deletion.ts').cleanupTestOrders;
   previewDeleteOrders: typeof import('../../src/server/services/deletion.ts').previewDeleteOrders;
   listDeletedOrders: typeof import('../../src/server/services/deletion.ts').listDeletedOrders;
   exportBackup: typeof import('../../src/server/services/deletion.ts').exportBackup;
@@ -105,8 +103,6 @@ before(async () => {
     deleteOrders: deletion.deleteOrders,
     restoreOrders: deletion.restoreOrders,
     permanentDeleteOrders: deletion.permanentDeleteOrders,
-    markOrdersTest: deletion.markOrdersTest,
-    cleanupTestOrders: deletion.cleanupTestOrders,
     previewDeleteOrders: deletion.previewDeleteOrders,
     listDeletedOrders: deletion.listDeletedOrders,
     exportBackup: deletion.exportBackup,
@@ -259,9 +255,9 @@ test('mutations on deleted orders are rejected', async () => {
   await services.restoreOrders(actor, [orderId]);
 });
 
-test('orders assigned to a trip cannot be deleted', async () => {
+test('orders with a stale trip reference delete cleanly (no blocking ever)', async () => {
   const orderId = await services.createOrder(actor, orderInput());
-  // force the order into an assigned state with a trip reference
+  // force a stale association: assigned state + orphaned trip reference
   const client = new services.MongoClient(process.env.MONGODB_URI!);
   await client.connect();
   const db = client.db(process.env.MONGODB_DB);
@@ -273,86 +269,13 @@ test('orders assigned to a trip cannot be deleted', async () => {
     );
   await client.close();
 
-  await assert.rejects(services.deleteOrders(actor, [orderId]), /trip/);
+  // deletion is never blocked — stale references resolve silently
+  const result = await services.deleteOrders(actor, [orderId]);
+  assert.equal(result.deletedCount, 1);
   const preview = await services.previewDeleteOrders([orderId]);
-  assert.equal(preview.blockedCount, 1);
-  assert.equal(preview.deletableCount, 0);
-
-  // cleanup: unassign and delete
-  const client2 = new services.MongoClient(process.env.MONGODB_URI!);
-  await client2.connect();
-  await client2
-    .db(process.env.MONGODB_DB)
-    .collection('orders')
-    .updateOne(
-      { _id: new services.ObjectId(orderId) },
-      { $set: { state: 'open' }, $unset: { tripId: '' } },
-    );
-  await client2.close();
-  await services.deleteOrders(actor, [orderId]);
+  assert.equal(preview.deletableCount, 0, 'already deleted');
   await services.restoreOrders(actor, [orderId]);
-});
-
-test('test orders excluded from reports by default, included on demand', async () => {
-  const orderId = await services.createOrder(
-    actor,
-    orderInput({ businessDate: '2026-12-21', isTest: true }),
-  );
-  const rows = await services.listOrdersWithPayments('2026-12-21');
-  const row = rows.find((candidate) => candidate.order._id.toString() === orderId);
-  const cents = row!.totalCents;
-
-  const defaultReport = await services.dailyReport('2026-12-21');
-  assert.equal(defaultReport.bookedCents, 0, 'test order excluded by default');
-  assert.equal(defaultReport.testCount, 1);
-
-  const inclusive = await services.dailyReport('2026-12-21', { includeTest: true });
-  assert.equal(inclusive.bookedCents, cents, 'includeTest surfaces the order');
-
-  const outstandingDefault = await services.listOutstandingOrders();
-  assert.ok(!outstandingDefault.some((entry) => entry.order._id.toString() === orderId));
-  const outstandingInclusive = await services.listOutstandingOrders(50, { includeTest: true });
-  assert.ok(outstandingInclusive.some((entry) => entry.order._id.toString() === orderId));
-
-  // unmark returns it to real reports
-  await services.markOrdersTest(actor, [orderId], false);
-  const realReport = await services.dailyReport('2026-12-21');
-  assert.equal(realReport.bookedCents, cents);
-  // re-mark for cleanup test below
-  await services.markOrdersTest(actor, [orderId], true);
-});
-
-test('existing records are never auto-classified as test', async () => {
-  const orderId = await services.createOrder(actor, orderInput({ businessDate: '2026-12-21' }));
-  const order = await services.getOrder(orderId);
-  assert.equal(order.isTest, undefined, 'no automatic test classification');
   await services.deleteOrders(actor, [orderId]);
-  await services.permanentDeleteOrders(actor, [orderId]);
-});
-
-test('cleanupTestOrders only touches explicitly marked test orders', async () => {
-  const realId = await services.createOrder(actor, orderInput({ businessDate: '2026-12-21' }));
-  const before = await services.listOrdersWithPayments('2026-12-21');
-  const testIds = before
-    .filter((row) => row.order.isTest && !row.order.deletedAt)
-    .map((row) => row.order._id.toString());
-  assert.ok(testIds.length > 0, 'a test order exists to clean');
-
-  await services.cleanupTestOrders(actor);
-
-  const after = await services.listOrdersWithPayments('2026-12-21');
-  assert.ok(
-    after.some((row) => row.order._id.toString() === realId),
-    'real order survives cleanup',
-  );
-  assert.ok(
-    !after.some((row) => testIds.includes(row.order._id.toString())),
-    'test orders moved to trash',
-  );
-
-  // restore everything for a clean slate, then remove both
-  await services.restoreOrders(actor, testIds);
-  await services.deleteOrders(actor, [realId, ...testIds]);
 });
 
 test('permanent deletion removes the order but retains payment events', async () => {

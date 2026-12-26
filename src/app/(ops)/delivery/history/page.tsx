@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { DateNav } from '@/components/operations/date-nav';
 import { PageHeader } from '@/components/operations/page-header';
 import { ConfigurationNotice } from '@/components/operations/configuration-notice';
+import { DeleteTripButton } from '@/components/operations/delete-trip-button';
 import { getServerEnv } from '@/lib/env';
 import { formatCents } from '@/lib/money';
 import { vi } from '@/lib/vi';
@@ -84,9 +85,9 @@ export default async function TripHistoryPage({
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3 border-b border-border px-4 py-2.5">
                   <h2 className="text-sm font-bold text-foreground">
                     {vi.trips.tripNumber} {trip.tripNumber}
-                    {trip.isTest ? (
-                      <span className="ml-2 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
-                        {vi.trips.testTripBadge}
+                    {trip.status === 'canceled' ? (
+                      <span className="ml-2 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                        {vi.trips.canceledBadge}
                       </span>
                     ) : null}
                   </h2>
@@ -157,10 +158,12 @@ export default async function TripHistoryPage({
                         className={
                           stop.status === 'delivered'
                             ? 'font-medium text-success'
-                            : 'font-medium text-destructive'
+                            : stop.status === 'canceled'
+                              ? 'font-medium text-muted-foreground'
+                              : 'font-medium text-destructive'
                         }
                       >
-                        {stop.status === 'delivered' ? '✓' : '↩'}
+                        {stop.status === 'delivered' ? '✓' : stop.status === 'canceled' ? '✕' : '↩'}
                       </span>
                       <span className="font-medium text-foreground">{stop.customerName}</span>
                       <span className="tabular-nums">{stop.orderNumber}</span>
@@ -168,6 +171,11 @@ export default async function TripHistoryPage({
                     </li>
                   ))}
                 </ul>
+                {trip.status === 'closed' || trip.status === 'canceled' ? (
+                  <div className="border-t border-border/60 px-4 py-2">
+                    <DeleteTripButton tripId={trip._id.toString()} />
+                  </div>
+                ) : null}
               </article>
             );
           })}

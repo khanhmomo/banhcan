@@ -27,11 +27,9 @@ function formatDistance(meters: number | null): string {
 export function RoutePlanner({
   businessDate,
   orderIds,
-  isTest,
 }: {
   businessDate: string;
   orderIds: string[];
-  isTest: boolean;
 }) {
   const router = useRouter();
   const [ids, setIds] = useState<string[]>(orderIds);
@@ -56,7 +54,6 @@ export function RoutePlanner({
           businessDate,
           orderIds: orderedIds,
           manualOrder: respectOrder ? orderedIds : undefined,
-          isTest,
           originText,
         });
         if ('proposal' in result && result.proposal) {
@@ -70,7 +67,7 @@ export function RoutePlanner({
         setLoading(false);
       }
     },
-    [businessDate, isTest],
+    [businessDate],
   );
 
   useEffect(() => {
@@ -139,12 +136,6 @@ export function RoutePlanner({
 
       {proposal ? (
         <>
-          {isTest ? (
-            <p className="rounded-lg border border-amber-400 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-900">
-              {vi.trips.testTripBadge}
-            </p>
-          ) : null}
-
           {proposal.manualSequence || !proposal.optimized ? (
             <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-800">
               {proposal.manualSequence
@@ -363,7 +354,6 @@ export function RoutePlanner({
                       polyline: proposal.polyline,
                       manualOverride: proposal.manualSequence,
                     },
-                    isTest,
                     creationIdempotencyKey: idempotencyKey.current,
                   });
                   if (result.ok) {

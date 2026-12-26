@@ -180,7 +180,6 @@ export const collectionValidators: Record<string, Validator> = {
         cancellationReason: { bsonType: 'string' },
         deletedAt: { bsonType: 'date' },
         deletedBy: { bsonType: 'string' },
-        isTest: { bsonType: 'bool' },
       },
     },
   },
@@ -255,7 +254,6 @@ export const collectionValidators: Record<string, Validator> = {
         'device',
         'businessDate',
         'status',
-        'isTest',
         'originSnapshot',
         'stops',
         'routeMetadata',
@@ -268,9 +266,8 @@ export const collectionValidators: Record<string, Validator> = {
         tripNumber: { bsonType: 'string' },
         device: { bsonType: 'string' },
         businessDate: { bsonType: 'string' },
-        status: { enum: ['active', 'returning', 'closed'] },
+        status: { enum: ['active', 'returning', 'closed', 'canceled'] },
         activeKey: { bsonType: 'string' },
-        isTest: { bsonType: 'bool' },
         originSnapshot: { bsonType: 'object' },
         stops: { bsonType: 'array' },
         routeMetadata: { bsonType: 'object' },
@@ -400,6 +397,18 @@ export async function migrateDatabase(db: Db) {
     db.collection('locations').createIndex({ displayName: 1 }),
     db.collection('locations').createIndex({ archivedAt: 1 }),
   ]);
+
+  // Data migration: remove the retired test-order classification. Records are
+  // never deleted — previously classified orders simply become normal orders
+  // and contribute to reports like any other. Idempotent.
+  await db.collection('orders').updateMany(
+    { isTest: { $exists: true } },
+    { $unset: { isTest: '' } },
+  );
+  await db.collection('trips').updateMany(
+    { isTest: { $exists: true } },
+    { $unset: { isTest: '' } },
+  );
 
   const now = new Date();
   await Promise.all([

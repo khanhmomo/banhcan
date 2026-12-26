@@ -73,7 +73,6 @@ export const orderInputSchema = z
     deliveryInstructions: z.string().trim().max(800).default(''),
     customerNotes: z.string().trim().max(800).default(''),
     items: z.array(orderItemInputSchema).min(1).max(100),
-    isTest: z.boolean().default(false),
     feeCents: centsSchema.default(0),
     discountCents: centsSchema.default(0),
     deposit: z

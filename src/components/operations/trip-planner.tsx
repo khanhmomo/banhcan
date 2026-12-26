@@ -25,7 +25,6 @@ export type PlannerRow = {
   totalCents: number;
   deliveryInstructions: string;
   allergyNotes: string[];
-  isTest: boolean;
 };
 
 /**
@@ -34,12 +33,10 @@ export type PlannerRow = {
  */
 export function TripPlanner({
   rows,
-  isTest,
   originConfigured,
   businessDate,
 }: {
   rows: PlannerRow[];
-  isTest: boolean;
   originConfigured: boolean;
   businessDate: string;
 }) {
@@ -194,7 +191,7 @@ export function TripPlanner({
           disabled={chosen.length === 0 || !originConfigured}
           onClick={() => {
             const ids = chosen.map((row) => row.id).join(',');
-            router.push(`/delivery/plan?date=${businessDate}&ids=${ids}${isTest ? '&test=1' : ''}`);
+            router.push(`/delivery/plan?date=${businessDate}&ids=${ids}`);
           }}
           className="mt-2.5 w-full rounded-md bg-primary px-4 py-3 text-base font-semibold text-primary-foreground transition-colors disabled:opacity-40 sm:w-auto sm:py-2.5 sm:text-sm"
         >

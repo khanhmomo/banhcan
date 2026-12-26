@@ -51,7 +51,6 @@ function toPlannerRow(row: Row): PlannerRow {
     allergyNotes: row.order.items
       .filter((item) => item.allergyFlag)
       .map((item) => item.note || item.productName),
-    isTest: Boolean(row.order.isTest),
   };
 }
 
@@ -78,11 +77,6 @@ function SimpleRow({ row, tone }: { row: Row; tone?: 'success' | 'muted' }) {
             <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
               {row.order.orderNumber}
             </span>
-            {row.order.isTest ? (
-              <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
-                {vi.orders.testBadge}
-              </span>
-            ) : null}
           </div>
           <div className="flex shrink-0 items-center gap-3 text-xs">
             {row.order.requestedWindow ? (
@@ -208,11 +202,8 @@ export default async function DeliveryPage({
     (row) => row.order.state === 'open' && !row.order.tripId && !row.order.deliveryReturn,
   );
 
-  const eligibleReal = open.filter((row) => tripEligible(row.order, { test: false }));
-  const eligibleTest = open.filter((row) => tripEligible(row.order, { test: true }));
-  const eligibleIds = new Set(
-    [...eligibleReal, ...eligibleTest].map((row) => row.order._id.toString()),
-  );
+  const eligible = open.filter((row) => tripEligible(row.order));
+  const eligibleIds = new Set(eligible.map((row) => row.order._id.toString()));
 
   const remaining = open.filter((row) => !eligibleIds.has(row.order._id.toString()));
   // Packed orders blocked only by an unverified/unroutable destination go to
@@ -222,7 +213,7 @@ export default async function DeliveryPage({
   );
   const preparing = remaining.filter((row) => !needsAddress.includes(row));
 
-  const collectNowCents = eligibleReal.reduce((sum, row) => sum + Math.max(row.balanceCents, 0), 0);
+  const collectNowCents = eligible.reduce((sum, row) => sum + Math.max(row.balanceCents, 0), 0);
   const dueCents = deliveries.reduce((sum, row) => sum + Math.max(row.balanceCents, 0), 0);
 
   return (
@@ -251,7 +242,6 @@ export default async function DeliveryPage({
           <div className="min-w-0 flex-1">
             <p className="text-sm font-bold text-foreground">
               {vi.trips.activeTrip}
-              {activeTrip.isTest ? ` — ${vi.trips.testTripBadge}` : ''}
             </p>
             <p className="text-xs text-muted-foreground">
               {vi.trips.progress(
@@ -271,8 +261,8 @@ export default async function DeliveryPage({
           { label: vi.delivery.deliveries, value: deliveries.length },
           {
             label: vi.delivery.readyToLeave,
-            value: `${eligibleReal.length}/${deliveries.length}`,
-            tone: eligibleReal.length ? 'success' : 'default',
+            value: `${eligible.length}/${deliveries.length}`,
+            tone: eligible.length ? 'success' : 'default',
           },
           {
             label: vi.delivery.collectReady,
@@ -312,10 +302,10 @@ export default async function DeliveryPage({
             </Section>
           ) : null}
 
-          {eligibleReal.length ? (
+          {eligible.length ? (
             <Section
               title={vi.delivery.readySection}
-              count={eligibleReal.length}
+              count={eligible.length}
               hint={
                 collectNowCents > 0
                   ? `${vi.delivery.collect} ${formatCents(collectNowCents)}`
@@ -323,8 +313,7 @@ export default async function DeliveryPage({
               }
             >
               <TripPlanner
-                rows={eligibleReal.map(toPlannerRow)}
-                isTest={false}
+                rows={eligible.map(toPlannerRow)}
                 originConfigured={Boolean(origin)}
                 businessDate={date}
               />
@@ -367,22 +356,6 @@ export default async function DeliveryPage({
             </div>
           </Section>
 
-          {eligibleTest.length ? (
-            <section className="rounded-lg border border-dashed border-amber-400 bg-amber-50/50 p-3">
-              <h2 className="mb-2 flex items-baseline gap-2 text-sm font-semibold text-amber-900">
-                {vi.orders.testBadge} — {vi.delivery.readySection}
-                <span className="text-xs font-normal text-amber-700">
-                  {eligibleTest.length} {vi.delivery.ordersCount}
-                </span>
-              </h2>
-              <TripPlanner
-                rows={eligibleTest.map(toPlannerRow)}
-                isTest
-                originConfigured={Boolean(origin)}
-                businessDate={date}
-              />
-            </section>
-          ) : null}
         </div>
       )}
 

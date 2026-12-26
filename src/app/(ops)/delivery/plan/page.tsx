@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
 export default async function PlanPage({
   searchParams,
 }: {
-  searchParams: Promise<{ date?: string; ids?: string; test?: string }>;
+  searchParams: Promise<{ date?: string; ids?: string }>;
 }) {
   await requireSession();
   const params = await searchParams;
@@ -21,7 +21,6 @@ export default async function PlanPage({
       <RoutePlanner
         businessDate={params.date ?? ''}
         orderIds={(params.ids ?? '').split(',').filter(Boolean)}
-        isTest={params.test === '1'}
       />
     </div>
   );

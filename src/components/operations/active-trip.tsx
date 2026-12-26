@@ -18,6 +18,7 @@ import { formatPhone } from '@/lib/labels';
 import { vi } from '@/lib/vi';
 import {
   completeStopAction,
+  cancelTripAction,
   endTripAction,
   reorderStopsAction,
   reoptimizeTripAction,
@@ -29,8 +30,7 @@ import {
 export type ActiveTripData = {
   tripId: string;
   tripNumber: string;
-  status: 'active' | 'returning' | 'closed';
-  isTest: boolean;
+  status: 'active' | 'returning' | 'closed' | 'canceled';
   version: number;
   businessDate: string;
   startedAt: string;
@@ -48,7 +48,7 @@ type StopData = {
   stopId: string;
   orderId: string;
   sequence: number;
-  status: 'pending' | 'delivered' | 'skipped' | 'returned';
+  status: 'pending' | 'delivered' | 'skipped' | 'returned' | 'canceled';
   orderNumber: string;
   customerName: string;
   customerPhone: string;
@@ -99,6 +99,59 @@ function originNavigationUrl(origin: ActiveTripData['origin']): string {
 }
 
 type PaymentMode = 'none' | 'full' | 'partial' | 'unpaid';
+
+function CancelTrip({ trip }: { trip: ActiveTripData }) {
+  const router = useRouter();
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  if (trip.status !== 'active' && trip.status !== 'returning') return null;
+  if (!confirming) {
+    return (
+      <button
+        type="button"
+        onClick={() => setConfirming(true)}
+        className="text-xs font-medium text-amber-800 underline underline-offset-2 hover:text-amber-950"
+      >
+        {vi.trips.cancelTrip}
+      </button>
+    );
+  }
+  return (
+    <div className="rounded-lg border border-amber-300/70 bg-amber-50 p-3">
+      <p className="text-xs font-medium text-amber-900">{vi.trips.cancelTripConfirm}</p>
+      {error ? <p className="mt-1 text-xs font-medium text-destructive">{error}</p> : null}
+      <div className="mt-2 flex gap-2">
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() =>
+            startTransition(async () => {
+              setError(null);
+              const result = await cancelTripAction({
+                tripId: trip.tripId,
+                expectedVersion: trip.version,
+              });
+              if (!result.ok) setError(result.error ?? vi.common.genericError);
+              else router.refresh();
+            })
+          }
+          className="h-8 rounded-md bg-amber-700 px-3 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
+        >
+          {vi.trips.cancelTripAction}
+        </button>
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => setConfirming(false)}
+          className="h-8 rounded-md border border-border bg-card px-3 text-xs font-medium"
+        >
+          {vi.common.cancel}
+        </button>
+      </div>
+    </div>
+  );
+}
 
 export function ActiveTrip({ trip }: { trip: ActiveTripData }) {
   const router = useRouter();
@@ -208,6 +261,7 @@ export function ActiveTrip({ trip }: { trip: ActiveTripData }) {
             {vi.trips.endTrip}
           </button>
         )}
+        <CancelTrip trip={trip} />
       </div>
     );
   }
@@ -229,11 +283,7 @@ export function ActiveTrip({ trip }: { trip: ActiveTripData }) {
           <p className="text-sm font-bold text-foreground">
             {vi.trips.progress(deliveredCount + 1, sorted.length)}
           </p>
-          {trip.isTest ? (
-            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-              {vi.trips.testTripBadge}
-            </span>
-          ) : null}
+
         </div>
         <div className="mt-2 flex gap-1">
           {sorted.map((stop) => (
@@ -251,6 +301,9 @@ export function ActiveTrip({ trip }: { trip: ActiveTripData }) {
               )}
             />
           ))}
+        </div>
+        <div className="mt-2">
+          <CancelTrip trip={trip} />
         </div>
       </div>
 

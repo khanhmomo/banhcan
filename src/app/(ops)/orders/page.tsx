@@ -61,7 +61,6 @@ export default async function OrdersPage({
     balanceCents: row.balanceCents,
     windowStart: row.order.requestedWindow?.startLocal,
     windowEnd: row.order.requestedWindow?.endLocal,
-    isTest: row.order.isTest ?? false,
     needsAddress:
       row.order.fulfillment === 'delivery' &&
       (!row.order.locationSnapshot ||

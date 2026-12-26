@@ -25,6 +25,11 @@ import {
 import { recordPayment, recordRefund } from '@/server/services/payments';
 import {
   completeStop,
+  cancelTrip,
+  deleteTrips,
+  restoreTrips,
+  permanentDeleteTrips,
+  listDeletedTrips,
   endTrip,
   planTrip,
   releaseReturnedOrder,
@@ -37,13 +42,10 @@ import {
 } from '@/server/services/trips';
 import { setDeliveryOrigin } from '@/server/services/settings';
 import {
-  cleanupTestOrders,
   deleteOrders,
   exportBackup,
-  markOrdersTest,
   permanentDeleteOrders,
   previewDeleteOrders,
-  previewTestCleanup,
   restoreOrders,
 } from '@/server/services/deletion';
 
@@ -299,36 +301,6 @@ export async function permanentDeleteOrdersAction(orderIds: string[]): Promise<A
   }
 }
 
-export async function markOrdersTestAction(
-  orderIds: string[],
-  isTest: boolean,
-): Promise<ActionResult> {
-  try {
-    const actor = await requireSession();
-    await markOrdersTest(actor, orderIds, isTest);
-    refresh();
-    return { ok: true };
-  } catch (error) {
-    return toErrorResult(error);
-  }
-}
-
-export async function cleanupTestOrdersAction(): Promise<ActionResult> {
-  try {
-    const actor = await requireSession();
-    await cleanupTestOrders(actor);
-    refresh();
-    return { ok: true };
-  } catch (error) {
-    return toErrorResult(error);
-  }
-}
-
-export async function previewTestCleanupAction() {
-  await requireSession();
-  return previewTestCleanup();
-}
-
 export async function exportBackupAction(): Promise<string> {
   await requireSession();
   const backup = await exportBackup();
@@ -444,6 +416,17 @@ export async function reoptimizeTripAction(input: unknown): Promise<ActionResult
   }
 }
 
+export async function cancelTripAction(input: unknown): Promise<ActionResult> {
+  try {
+    const actor = await requireSession();
+    await cancelTrip(actor, input);
+    refresh();
+    return { ok: true };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
 export async function endTripAction(input: unknown): Promise<ActionResult> {
   try {
     const actor = await requireSession();
@@ -453,4 +436,42 @@ export async function endTripAction(input: unknown): Promise<ActionResult> {
   } catch (error) {
     return toErrorResult(error);
   }
+}
+
+export async function deleteTripsAction(tripIds: string[]): Promise<ActionResult> {
+  try {
+    const actor = await requireSession();
+    await deleteTrips(actor, tripIds);
+    refresh();
+    return { ok: true };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function restoreTripsAction(tripIds: string[]): Promise<ActionResult> {
+  try {
+    const actor = await requireSession();
+    await restoreTrips(actor, tripIds);
+    refresh();
+    return { ok: true };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function permanentDeleteTripsAction(tripIds: string[]): Promise<ActionResult> {
+  try {
+    const actor = await requireSession();
+    await permanentDeleteTrips(actor, tripIds);
+    refresh();
+    return { ok: true };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function listDeletedTripsAction() {
+  await requireSession();
+  return listDeletedTrips();
 }

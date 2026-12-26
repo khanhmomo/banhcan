@@ -6,7 +6,7 @@ import { z } from 'zod';
 
 import type { Session } from '@/server/session';
 import { getDb, getMongoClientPromise } from '@/server/db/mongo';
-import type { OrderDocument, PaymentEventDocument } from '@/server/db/types';
+import type { OrderDocument, PaymentEventDocument, TripDocument } from '@/server/db/types';
 import { writeAudit } from '@/server/services/audit';
 import { conflict, notFound } from '@/server/services/errors';
 import { netPaymentCents, orderTotalCents } from '@/server/services/payments';
@@ -16,6 +16,10 @@ const orderIdsSchema = z.array(objectIdSchema).min(1).max(500);
 
 function ordersCollection(db: Db) {
   return db.collection<OrderDocument>('orders');
+}
+
+function tripsCollection(db: Db) {
+  return db.collection<TripDocument>('trips');
 }
 
 /** Parse and deduplicate a list of order ids. */
@@ -45,22 +49,25 @@ export type DeletePreviewRow = {
   totalCents: number;
   netPaidCents: number;
   alreadyDeleted: boolean;
-  blocked: boolean;
-  blockReason?: string;
+  /** Live trip this order is currently part of — deleting the order safely
+   * removes it from the trip in the same transaction. Informational only:
+   * deletion is never blocked. */
+  activeTripId?: string;
+  activeTripNumber?: string;
 };
 
 export type DeletePreview = {
   rows: DeletePreviewRow[];
   deletableCount: number;
-  blockedCount: number;
   totalCents: number;
   netPaidCents: number;
   outstandingCents: number;
 };
 
 /**
- * Preview the effect of deleting a set of orders: per-order financial impact
- * and any orders that cannot be deleted safely (e.g. assigned to a trip).
+ * Preview the effect of deleting a set of orders: per-order financial impact.
+ * Orders in a live trip are flagged for information — deletion safely
+ * resolves the trip association, it is never blocked.
  */
 export async function previewDeleteOrders(rawIds: unknown): Promise<DeletePreview> {
   const ids = parseOrderIds(rawIds);
@@ -73,10 +80,27 @@ export async function previewDeleteOrders(rawIds: unknown): Promise<DeletePrevie
     orders.map((order) => order._id),
   );
 
+  const tripIds = [
+    ...new Set(
+      orders
+        .map((order) => order.tripId)
+        .filter((id): id is ObjectId => Boolean(id))
+        .map((id) => id.toString()),
+    ),
+  ];
+  const trips = tripIds.length
+    ? await tripsCollection(db)
+        .find({ _id: { $in: tripIds.map((id) => new ObjectId(id)) } })
+        .toArray()
+    : [];
+  const tripById = new Map(trips.map((trip) => [trip._id.toString(), trip]));
+
   const rows: DeletePreviewRow[] = orders.map((order) => {
     const net = netPaymentCents(paymentsByOrder.get(order._id.toString()) ?? []);
     const total = orderTotalCents(order);
-    const inTrip = order.state === 'assigned' || Boolean(order.tripId);
+    const trip = order.tripId ? tripById.get(order.tripId.toString()) : undefined;
+    const inLiveTrip =
+      trip && (trip.status === 'active' || trip.status === 'returning') && !trip.deletedAt;
     return {
       orderId: order._id.toString(),
       orderNumber: order.orderNumber,
@@ -85,16 +109,15 @@ export async function previewDeleteOrders(rawIds: unknown): Promise<DeletePrevie
       totalCents: total,
       netPaidCents: net,
       alreadyDeleted: Boolean(order.deletedAt),
-      blocked: inTrip,
-      blockReason: inTrip ? 'Order is assigned to a delivery trip' : undefined,
+      activeTripId: inLiveTrip ? trip._id.toString() : undefined,
+      activeTripNumber: inLiveTrip ? (trip.tripNumber as string) : undefined,
     };
   });
 
-  const deletable = rows.filter((row) => !row.blocked && !row.alreadyDeleted);
+  const deletable = rows.filter((row) => !row.alreadyDeleted);
   return {
     rows,
     deletableCount: deletable.length,
-    blockedCount: rows.filter((row) => row.blocked).length,
     totalCents: deletable.reduce((sum, row) => sum + row.totalCents, 0),
     netPaidCents: deletable.reduce((sum, row) => sum + row.netPaidCents, 0),
     outstandingCents: deletable.reduce(
@@ -105,11 +128,13 @@ export async function previewDeleteOrders(rawIds: unknown): Promise<DeletePrevie
 }
 
 /**
- * Recoverably soft-delete orders. Idempotent: already-deleted orders are
- * no-ops. Orders assigned to a delivery trip are never deleted. Financial
- * records (payment events) and audit history are preserved untouched —
- * deleting an order never records or implies a refund. Runs in a transaction
- * so either the whole batch is deleted or none is.
+ * Recoverably soft-delete orders. Any order can be deleted. If an order
+ * belongs to a live (active/returning) trip with an unresolved stop, the
+ * stop is safely canceled inside the same transaction — the trip continues
+ * with its remaining stops, completed deliveries and payments are untouched.
+ * Idempotent: already-deleted orders are no-ops. Financial records (payment
+ * events) and audit history are preserved untouched — deleting an order
+ * never records or implies a refund.
  */
 export async function deleteOrders(actor: Session, rawIds: unknown) {
   const ids = parseOrderIds(rawIds);
@@ -120,14 +145,6 @@ export async function deleteOrders(actor: Session, rawIds: unknown) {
     .find({ _id: { $in: ids } })
     .toArray();
   if (existing.length !== ids.length) throw notFound('Some orders were not found');
-  const tripped = existing.filter((order) => order.state === 'assigned' || order.tripId);
-  if (tripped.length > 0) {
-    throw conflict(
-      `Cannot delete orders assigned to a delivery trip: ${tripped
-        .map((order) => order.orderNumber)
-        .join(', ')}`,
-    );
-  }
 
   const now = new Date();
   const session = client.startSession();
@@ -135,10 +152,83 @@ export async function deleteOrders(actor: Session, rawIds: unknown) {
     await session.withTransaction(async () => {
       for (const order of existing) {
         if (order.deletedAt) continue; // idempotent no-op
+
+        // Safely resolve a live-trip association before deletion.
+        let stopCanceled = false;
+        if (order.tripId) {
+          const trip = await tripsCollection(db).findOne(
+            { _id: order.tripId },
+            { session },
+          );
+          if (
+            trip &&
+            !trip.deletedAt &&
+            (trip.status === 'active' || trip.status === 'returning')
+          ) {
+            const stop = trip.stops.find(
+              (candidate) =>
+                candidate.orderId.toString() === order._id.toString() &&
+                (candidate.status === 'pending' || candidate.status === 'skipped'),
+            );
+            if (stop) {
+              stopCanceled = true;
+              const stops = trip.stops.map((candidate) =>
+                candidate.stopId === stop.stopId
+                  ? {
+                      ...candidate,
+                      status: 'canceled' as const,
+                      completedAt: now,
+                      exceptionType: 'orderDeleted' as const,
+                      exceptionReason: 'Đơn hàng đã bị xóa',
+                    }
+                  : candidate,
+              );
+              const unresolved = stops.filter(
+                (candidate) =>
+                  candidate.status === 'pending' || candidate.status === 'skipped',
+              ).length;
+              await tripsCollection(db).updateOne(
+                { _id: trip._id, version: trip.version },
+                {
+                  $set: {
+                    stops,
+                    updatedAt: now,
+                    ...(unresolved === 0 && trip.status === 'active'
+                      ? { status: 'returning' as const, returnedAt: now }
+                      : {}),
+                  },
+                  $inc: { version: 1 },
+                },
+                { session },
+              );
+              await writeAudit(
+                db,
+                actor,
+                {
+                  action: 'trip.cancelStopOrderDeleted',
+                  entityType: 'trip',
+                  entityId: trip._id.toString(),
+                  changedFields: ['stops'],
+                },
+                session,
+              );
+            }
+          }
+        }
+
         await ordersCollection(db).updateOne(
           { _id: order._id, deletedAt: { $exists: false } },
           {
-            $set: { deletedAt: now, deletedBy: actor.device, updatedAt: now },
+            $set: {
+              deletedAt: now,
+              deletedBy: actor.device,
+              updatedAt: now,
+              // When the trip stop was canceled, release the order itself so
+              // a future restoration returns a clean open order — never a
+              // broken assignment to a stop that no longer exists.
+              ...(stopCanceled ? { state: 'open' as const } : {}),
+            },
+            ...(stopCanceled ? { $unset: { tripId: '' } } : {}),
             $inc: { version: 1 },
           },
           { session },
@@ -150,7 +240,7 @@ export async function deleteOrders(actor: Session, rawIds: unknown) {
             action: 'order.delete',
             entityType: 'order',
             entityId: order._id.toString(),
-            changedFields: ['deletedAt'],
+            changedFields: order.tripId ? ['deletedAt', 'tripAssociationResolved'] : ['deletedAt'],
           },
           session,
         );
@@ -253,59 +343,6 @@ export async function permanentDeleteOrders(actor: Session, rawIds: unknown) {
     await session.endSession();
   }
   return { deletedCount: existing.length };
-}
-
-/** Bulk-mark orders as test or real. Idempotent by nature. */
-export async function markOrdersTest(actor: Session, rawIds: unknown, isTest: unknown) {
-  const ids = parseOrderIds(rawIds);
-  if (typeof isTest !== 'boolean') throw conflict('Invalid test flag');
-  const db = await getDb();
-  const now = new Date();
-  const result = await ordersCollection(db).updateMany(
-    { _id: { $in: ids }, deletedAt: { $exists: false } },
-    isTest
-      ? { $set: { isTest: true, updatedAt: now }, $inc: { version: 1 } }
-      : { $unset: { isTest: '' }, $set: { updatedAt: now }, $inc: { version: 1 } },
-  );
-  await writeAudit(db, actor, {
-    action: isTest ? 'order.markTest' : 'order.unmarkTest',
-    entityType: 'order',
-    entityId: ids.map((id) => id.toString()).join(','),
-    changedFields: ['isTest'],
-  });
-  return { modifiedCount: result.modifiedCount };
-}
-
-/** Preview the test-data cleanup: which test orders would be moved to trash. */
-export async function previewTestCleanup() {
-  const db = await getDb();
-  const testOrders = await ordersCollection(db)
-    .find({ isTest: true, deletedAt: { $exists: false } })
-    .sort({ businessDate: -1 })
-    .toArray();
-  const ids = testOrders.map((order) => order._id.toString());
-  if (ids.length === 0) {
-    return {
-      rows: [] as DeletePreviewRow[],
-      deletableCount: 0,
-      blockedCount: 0,
-      totalCents: 0,
-      netPaidCents: 0,
-      outstandingCents: 0,
-    } satisfies DeletePreview;
-  }
-  return previewDeleteOrders(ids);
-}
-
-/** Move every explicitly test-marked order to the trash. Never touches real orders. */
-export async function cleanupTestOrders(actor: Session) {
-  const preview = await previewTestCleanup();
-  if (preview.deletableCount === 0) return { deletedCount: 0 };
-  const ids = preview.rows
-    .filter((row) => !row.blocked && !row.alreadyDeleted)
-    .map((row) => row.orderId);
-  if (ids.length === 0) return { deletedCount: 0 };
-  return deleteOrders(actor, ids);
 }
 
 /** Trash contents: soft-deleted orders with their financial summary. */

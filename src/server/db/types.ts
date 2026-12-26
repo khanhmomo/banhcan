@@ -144,9 +144,6 @@ export type OrderDocument = {
    * deleted orders. */
   deletedAt?: Date;
   deletedBy?: string;
-  /** Test-order classification. Never set automatically on existing records;
-   * excluded from business reports by default. */
-  isTest?: boolean;
   /** Set when a trip returns this order undelivered. Excluded from trip
    * eligibility until explicitly released back to the ready queue after
    * kitchen review. */
@@ -185,7 +182,7 @@ export type CounterDocument = {
   sequence: number;
 };
 
-export type TripStopStatus = 'pending' | 'delivered' | 'skipped' | 'returned';
+export type TripStopStatus = 'pending' | 'delivered' | 'skipped' | 'returned' | 'canceled';
 
 /**
  * Immutable per-stop snapshot captured when the trip starts. The order
@@ -221,7 +218,13 @@ export type TripStop = {
   requestedWindow?: { startLocal: string; endLocal: string };
   completedAt?: Date;
   completionIdempotencyKey?: string;
-  exceptionType?: 'customer_unavailable' | 'incorrect_address' | 'skipped' | 'returned';
+  exceptionType?:
+    | 'customer_unavailable'
+    | 'incorrect_address'
+    | 'skipped'
+    | 'returned'
+    | 'orderDeleted'
+    | 'tripCanceled';
   exceptionReason?: string;
   /** Seconds of travel time estimated to reach this stop, when optimized. */
   legDistanceMeters?: number | null;
@@ -233,11 +236,15 @@ export type TripDocument = {
   tripNumber: string;
   device: string;
   businessDate: string;
-  status: 'active' | 'returning' | 'closed';
+  status: 'active' | 'returning' | 'closed' | 'canceled';
   /** Constant 'active' while active/returning — partial unique index
    * enforces one active trip globally. Cleared when closed. */
   activeKey?: string;
-  isTest: boolean;
+  /** Legacy field — test/real classification removed. New trips omit it. */
+  isTest?: boolean;
+  deletedAt?: Date;
+  deletedBy?: string;
+  cancelReason?: string;
   originSnapshot: {
     text: string;
     formattedAddress?: string;

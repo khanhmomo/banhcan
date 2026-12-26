@@ -73,7 +73,6 @@ export default async function ActiveTripPage() {
     tripId: trip._id.toString(),
     tripNumber: trip.tripNumber,
     status: trip.status,
-    isTest: trip.isTest,
     version: trip.version,
     businessDate: trip.businessDate,
     startedAt: trip.startedAt.toISOString(),

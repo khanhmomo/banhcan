@@ -42,13 +42,12 @@ function ordersCollection(db: Db) {
 // ---------------------------------------------------------------------------
 
 /** True when an order may join an optimized delivery trip. */
-export function tripEligible(order: OrderDocument, { test }: { test: boolean }): boolean {
+export function tripEligible(order: OrderDocument): boolean {
   if (order.deletedAt) return false;
   if (order.state !== 'open') return false;
   if (order.tripId) return false;
   if (order.fulfillment !== 'delivery') return false;
   if (order.deliveryReturn) return false; // needs kitchen review after a return
-  if (Boolean(order.isTest) !== test) return false; // never mix test and real
   if (!order.items.length) return false;
   if (!order.items.every((item) => item.kitchenState === 'packed')) return false;
   return isRoutable(order.locationSnapshot);
@@ -63,7 +62,6 @@ const planInputSchema = z.object({
   orderIds: z.array(objectIdSchema).min(1).max(25),
   originText: z.string().trim().max(500).default(''),
   manualOrder: z.array(objectIdSchema).max(25).optional(),
-  isTest: z.boolean().default(false),
 });
 
 export type TripProposalStop = {
@@ -95,7 +93,6 @@ export type TripProposalStop = {
 
 export type TripProposal = {
   businessDate: string;
-  isTest: boolean;
   origin: {
     text: string;
     formattedAddress?: string;
@@ -138,13 +135,13 @@ function toPoint(snapshot: {
   };
 }
 
-async function loadProposalOrders(db: Db, orderIds: string[], isTest: boolean) {
+async function loadProposalOrders(db: Db, orderIds: string[]) {
   const ids = orderIds.map((id) => new ObjectId(id));
   const orders = await ordersCollection(db)
     .find({ _id: { $in: ids } })
     .toArray();
   if (orders.length !== ids.length) throw notFound('Some orders were not found');
-  const ineligible = orders.filter((order) => !tripEligible(order, { test: isTest }));
+  const ineligible = orders.filter((order) => !tripEligible(order));
   if (ineligible.length > 0) {
     throw conflict(
       `Orders not eligible for a trip: ${ineligible.map((order) => order.orderNumber).join(', ')}`,
@@ -172,7 +169,7 @@ function buildProposal(
   paidByOrder: Map<string, number>,
   result: OptimizeResult,
   origin: TripProposal['origin'],
-  input: { businessDate: string; isTest: boolean; manualSequence: boolean },
+  input: { businessDate: string; manualSequence: boolean },
 ): TripProposal {
   const byId = new Map(orders.map((order) => [order._id.toString(), order]));
   const now = new Date();
@@ -272,7 +269,6 @@ function buildProposal(
 
   return {
     businessDate: input.businessDate,
-    isTest: input.isTest,
     origin,
     stops,
     orderedIds: result.orderedKeys,
@@ -335,7 +331,7 @@ export async function planTrip(actor: Session, rawInput: unknown): Promise<TripP
     };
   }
 
-  const orders = await loadProposalOrders(db, input.orderIds, input.isTest);
+  const orders = await loadProposalOrders(db, input.orderIds);
   const paidByOrder = await loadPaymentsMap(db, orders);
 
   const orderList = input.manualOrder
@@ -387,7 +383,6 @@ export async function planTrip(actor: Session, rawInput: unknown): Promise<TripP
 
   return buildProposal(orders, paidByOrder, result, origin, {
     businessDate: input.businessDate,
-    isTest: input.isTest,
     manualSequence: Boolean(input.manualOrder) || !result.optimized,
   });
 }
@@ -415,7 +410,6 @@ const startInputSchema = z.object({
     polyline: z.string().max(20000).optional(),
     manualOverride: z.boolean(),
   }),
-  isTest: z.boolean().default(false),
   creationIdempotencyKey: z.string().trim().min(8).max(120),
 });
 
@@ -433,7 +427,7 @@ async function nextTripNumber(db: Db, businessDate: string, session: ClientSessi
 
 export async function getActiveTrip() {
   const db = await getDb();
-  return tripsCollection(db).findOne({ activeKey: 'active' });
+  return tripsCollection(db).findOne({ activeKey: 'active', deletedAt: { $exists: false } });
 }
 
 /**
@@ -451,7 +445,7 @@ export async function startTrip(actor: Session, rawInput: unknown) {
   });
   if (existingKey) return { tripId: existingKey._id.toString(), replayed: true as const };
 
-  const orders = await loadProposalOrders(db, input.orderedIds, input.isTest);
+  const orders = await loadProposalOrders(db, input.orderedIds);
   if (orders.length !== input.orderedIds.length) throw conflict('Some orders are missing');
   const paidAtStart = await loadPaymentsMap(db, orders);
 
@@ -538,8 +532,7 @@ export async function startTrip(actor: Session, rawInput: unknown) {
         businessDate: input.businessDate,
         status: 'active',
         activeKey: 'active',
-        isTest: input.isTest,
-        originSnapshot: input.origin,
+            originSnapshot: input.origin,
         stops,
         routeMetadata: {
           provider: input.routeMetadata.provider,
@@ -1087,13 +1080,121 @@ export async function endTrip(actor: Session, rawInput: unknown) {
   });
 }
 
+/**
+ * Cancel an unfinished trip without marking undelivered orders as delivered.
+ * Unresolved stops are released: their orders return to the open state with
+ * trip references cleared, without any delivery or return implications.
+ * Completed deliveries, returned stops, and all recorded payments are
+ * preserved exactly as they happened. Idempotent.
+ */
+export async function cancelTrip(actor: Session, rawInput: unknown) {
+  const input = z
+    .object({
+      tripId: objectIdSchema,
+      expectedVersion: z.number().int().min(1),
+      reason: z.string().max(500).optional(),
+    })
+    .parse(rawInput);
+  const client = await getMongoClientPromise();
+  const db = await getDb();
+  const trip = await loadTrip(db, input.tripId);
+  if (trip.status === 'canceled') return { releasedCount: 0 }; // idempotent
+  if (trip.status === 'closed') throw conflict('Trip is already closed');
+  if (trip.status !== 'active' && trip.status !== 'returning') {
+    throw conflict('Only an active or returning trip can be canceled');
+  }
+
+  const now = new Date();
+  let releasedCount = 0;
+  const session = client.startSession();
+  try {
+    await session.withTransaction(async () => {
+      const unresolved = trip.stops.filter(
+        (stop) => stop.status === 'pending' || stop.status === 'skipped',
+      );
+      for (const stop of unresolved) {
+        // Tolerate inconsistent order state: release whatever is still
+        // assigned; orders already delivered/returned through other flows
+        // are untouched.
+        const released = await ordersCollection(db).updateOne(
+          { _id: stop.orderId, state: 'assigned', tripId: trip._id },
+          {
+            $set: { state: 'open' as const, updatedAt: now, updatedBy: actor.device },
+            $unset: { tripId: '' },
+            $inc: { version: 1 },
+          },
+          { session },
+        );
+        if (released.modifiedCount > 0) {
+          releasedCount += 1;
+          await writeAudit(
+            db,
+            actor,
+            {
+              action: 'order.releaseFromCanceledTrip',
+              entityType: 'order',
+              entityId: stop.orderId.toString(),
+              changedFields: ['state', 'tripId'],
+            },
+            session,
+          );
+        }
+      }
+      const stops = trip.stops.map((stop) =>
+        stop.status === 'pending' || stop.status === 'skipped'
+          ? {
+              ...stop,
+              status: 'canceled' as const,
+              completedAt: now,
+              exceptionReason: input.reason?.trim() || 'Chuyến giao đã hủy',
+            }
+          : stop,
+      );
+      const tripUpdate = await tripsCollection(db).updateOne(
+        { _id: trip._id, version: input.expectedVersion },
+        {
+          $set: {
+            status: 'canceled' as const,
+            stops,
+            endedAt: now,
+            updatedAt: now,
+            cancelReason: input.reason?.trim() || undefined,
+          },
+          $unset: { activeKey: '' },
+          $inc: { version: 1 },
+        },
+        { session },
+      );
+      if (tripUpdate.matchedCount === 0)
+        throw conflict('Trip changed concurrently. Refresh and retry.');
+      await writeAudit(
+        db,
+        actor,
+        {
+          action: 'trip.cancel',
+          entityType: 'trip',
+          entityId: trip._id.toString(),
+          changedFields: ['status', 'stops'],
+        },
+        session,
+      );
+    });
+  } finally {
+    await session.endSession();
+  }
+  return { releasedCount };
+}
+
 // ---------------------------------------------------------------------------
 // History
 // ---------------------------------------------------------------------------
 
 export async function listTripsForDate(businessDate: string) {
   const db = await getDb();
-  return tripsCollection(db).find({ businessDate }).sort({ createdAt: -1 }).toArray();
+  return tripsCollection(db)
+    .find({ businessDate, deletedAt: { $exists: false } })
+    .sort({ createdAt: -1 })
+    .toArray();
 }
 
 /** Payment events collected during a trip (tagged with tripId at stops). */
@@ -1108,3 +1209,135 @@ export async function listTripPayments(tripIdInput: unknown) {
 }
 
 export { netPaymentCents };
+
+// ---------------------------------------------------------------------------
+// Trip deletion — soft, restorable, separate from order deletion
+// ---------------------------------------------------------------------------
+
+/**
+ * Soft-delete a completed or canceled trip. Never touches the trip's orders,
+ * delivery statuses, or payment events — the trip document is preserved with
+ * all internal references; it is only removed from normal trip history.
+ * Active/returning trips must be canceled or ended first. Idempotent.
+ */
+export async function deleteTrips(actor: Session, rawIds: unknown) {
+  const ids = z.array(objectIdSchema).min(1).max(100).parse(rawIds);
+  const db = await getDb();
+  const trips = await tripsCollection(db)
+    .find({ _id: { $in: ids.map((id) => new ObjectId(id)) } })
+    .toArray();
+  if (trips.length !== ids.length) throw notFound('Some trips were not found');
+  const live = trips.filter(
+    (trip) => trip.status === 'active' || trip.status === 'returning',
+  );
+  if (live.length > 0) {
+    throw conflict('Active trips must be canceled or ended before deletion');
+  }
+  const now = new Date();
+  let deletedCount = 0;
+  for (const trip of trips) {
+    if (trip.deletedAt) continue; // idempotent no-op
+    const result = await tripsCollection(db).updateOne(
+      { _id: trip._id, deletedAt: { $exists: false } },
+      {
+        $set: { deletedAt: now, deletedBy: actor.device, updatedAt: now },
+        $inc: { version: 1 },
+      },
+    );
+    if (result.modifiedCount > 0) {
+      deletedCount += 1;
+      await writeAudit(db, actor, {
+        action: 'trip.delete',
+        entityType: 'trip',
+        entityId: trip._id.toString(),
+        changedFields: ['deletedAt'],
+      });
+    }
+  }
+  return { deletedCount };
+}
+
+/** Restore soft-deleted trips to trip history. Idempotent. */
+export async function restoreTrips(actor: Session, rawIds: unknown) {
+  const ids = z.array(objectIdSchema).min(1).max(100).parse(rawIds);
+  const db = await getDb();
+  const trips = await tripsCollection(db)
+    .find({ _id: { $in: ids.map((id) => new ObjectId(id)) } })
+    .toArray();
+  if (trips.length !== ids.length) throw notFound('Some trips were not found');
+  const now = new Date();
+  let restoredCount = 0;
+  for (const trip of trips) {
+    if (!trip.deletedAt) continue; // idempotent no-op
+    const result = await tripsCollection(db).updateOne(
+      { _id: trip._id, deletedAt: { $exists: true } },
+      {
+        $unset: { deletedAt: '', deletedBy: '' },
+        $set: { updatedAt: now },
+        $inc: { version: 1 },
+      },
+    );
+    if (result.modifiedCount > 0) {
+      restoredCount += 1;
+      await writeAudit(db, actor, {
+        action: 'trip.restore',
+        entityType: 'trip',
+        entityId: trip._id.toString(),
+        changedFields: ['deletedAt'],
+      });
+    }
+  }
+  return { restoredCount };
+}
+
+/**
+ * Permanently destroy soft-deleted trips. Only trips already in the trash
+ * can be permanently deleted. Orders, delivery statuses, payment events, and
+ * audit history are never touched — order documents keep their historical
+ * tripId reference, which simply no longer resolves.
+ */
+export async function permanentDeleteTrips(actor: Session, rawIds: unknown) {
+  const ids = z.array(objectIdSchema).min(1).max(100).parse(rawIds);
+  const client = await getMongoClientPromise();
+  const db = await getDb();
+  const trips = await tripsCollection(db)
+    .find({ _id: { $in: ids.map((id) => new ObjectId(id)) } })
+    .toArray();
+  if (trips.length !== ids.length) throw notFound('Some trips were not found');
+  const notInTrash = trips.filter((trip) => !trip.deletedAt);
+  if (notInTrash.length > 0) {
+    throw conflict('Only trips already in the trash can be permanently deleted');
+  }
+  const session = client.startSession();
+  try {
+    await session.withTransaction(async () => {
+      for (const trip of trips) {
+        await tripsCollection(db).deleteOne({ _id: trip._id }, { session });
+        await writeAudit(
+          db,
+          actor,
+          {
+            action: 'trip.permanentDelete',
+            entityType: 'trip',
+            entityId: trip._id.toString(),
+            changedFields: [],
+          },
+          session,
+        );
+      }
+    });
+  } finally {
+    await session.endSession();
+  }
+  return { deletedCount: trips.length };
+}
+
+/** Deleted trips for the trash view. */
+export async function listDeletedTrips(limit = 100) {
+  const db = await getDb();
+  return tripsCollection(db)
+    .find({ deletedAt: { $exists: true } })
+    .sort({ deletedAt: -1 })
+    .limit(Math.min(limit, 200))
+    .toArray();
+}

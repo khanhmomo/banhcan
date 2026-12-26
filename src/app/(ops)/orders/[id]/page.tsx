@@ -80,11 +80,6 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               {vi.dataManagement.trashTitle}
             </span>
           ) : null}
-          {order.isTest ? (
-            <span className="rounded-sm bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-800">
-              {vi.orders.testBadge}
-            </span>
-          ) : null}
         </div>
         {order.state === 'open' ? (
           <Button asChild variant="outline" size="sm" className="h-8">

@@ -8,7 +8,6 @@ import { ArrowDown, ArrowUp, ArrowUpDown, MapPin, Search } from 'lucide-react';
 import { formatCents } from '@/lib/money';
 import {
   deleteOrdersAction,
-  markOrdersTestAction,
   previewDeleteOrdersAction,
 } from '@/server/actions/operations';
 import type { DeletePreview } from '@/server/services/deletion';
@@ -33,7 +32,6 @@ export type OrderRow = {
   windowStart?: string;
   windowEnd?: string;
   needsAddress?: boolean;
-  isTest?: boolean;
 };
 
 type PaymentStatus = 'paid' | 'partial' | 'unpaid' | 'canceled';
@@ -84,7 +82,6 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
   const [fulfillmentFilter, setFulfillmentFilter] = useState<'all' | 'delivery' | 'pickup'>('all');
   const [sortKey, setSortKey] = useState<SortKey>('time');
   const [sortAsc, setSortAsc] = useState(true);
-  const [testFilter, setTestFilter] = useState<'all' | 'real' | 'test'>('all');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [preview, setPreview] = useState<DeletePreview | null>(null);
@@ -97,8 +94,6 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
     const list = rows.filter((row) => {
       if (paymentFilter !== 'all' && paymentStatus(row) !== paymentFilter) return false;
       if (fulfillmentFilter !== 'all' && row.fulfillment !== fulfillmentFilter) return false;
-      if (testFilter === 'real' && row.isTest) return false;
-      if (testFilter === 'test' && !row.isTest) return false;
       if (!q) return true;
       return (
         row.customerName.toLowerCase().includes(q) ||
@@ -125,7 +120,7 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
           return dir * (a.totalCents - b.totalCents);
       }
     });
-  }, [rows, query, paymentFilter, fulfillmentFilter, testFilter, sortKey, sortAsc]);
+  }, [rows, query, paymentFilter, fulfillmentFilter, sortKey, sortAsc]);
 
   function toggleSort(key: SortKey) {
     if (sortKey === key) {
@@ -190,20 +185,6 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
     });
   }
 
-  function markTest(isTest: boolean) {
-    setActionError('');
-    const ids = [...selected];
-    startTransition(async () => {
-      const result = await markOrdersTestAction(ids, isTest);
-      if (!result.ok) {
-        setActionError(result.error);
-        return;
-      }
-      setSelected(new Set());
-      router.refresh();
-    });
-  }
-
   function renderSortHeader(label: string, sortKeyName: SortKey, className?: string) {
     const active = sortKey === sortKeyName;
     const Icon = active ? (sortAsc ? ArrowUp : ArrowDown) : ArrowUpDown;
@@ -230,14 +211,12 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
   const filtersActive =
     query.trim() !== '' ||
     paymentFilter !== 'all' ||
-    fulfillmentFilter !== 'all' ||
-    testFilter !== 'all';
+    fulfillmentFilter !== 'all';
 
   function resetFilters() {
     setQuery('');
     setPaymentFilter('all');
     setFulfillmentFilter('all');
-    setTestFilter('all');
   }
 
   const emptyMessage = rows.length ? vi.orders.emptyFiltered : vi.orders.empty;
@@ -281,16 +260,6 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
           <option value="delivery">{vi.fulfillment.delivery}</option>
           <option value="pickup">{vi.fulfillment.pickup}</option>
         </select>
-        <select
-          value={testFilter}
-          onChange={(event) => setTestFilter(event.target.value as typeof testFilter)}
-          aria-label={vi.dataManagement.testOrder}
-          className={selectClass}
-        >
-          <option value="all">{vi.orders.testFilterAll}</option>
-          <option value="real">{vi.orders.testFilterReal}</option>
-          <option value="test">{vi.orders.testFilterTest}</option>
-        </select>
         {filtered.length > 0 ? (
           <button
             type="button"
@@ -319,22 +288,6 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
               {vi.orders.selectedCount(selected.size)}
             </span>
             <div className="flex flex-wrap items-center gap-1.5 sm:ml-auto">
-              <button
-                type="button"
-                disabled={pending}
-                onClick={() => markTest(true)}
-                className="h-8 rounded-md border border-border bg-card px-2.5 text-xs font-medium text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-              >
-                {vi.orders.markTest}
-              </button>
-              <button
-                type="button"
-                disabled={pending}
-                onClick={() => markTest(false)}
-                className="h-8 rounded-md border border-border bg-card px-2.5 text-xs font-medium text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-              >
-                {vi.orders.unmarkTest}
-              </button>
               {!confirmingDelete ? (
                 <button
                   type="button"
@@ -369,24 +322,36 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
               </p>
               <p className="mt-1 text-xs text-muted-foreground">{vi.orders.bulkDeleteBody}</p>
               {preview ? (
-                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums">
-                  <span>
-                    {vi.orders.bulkPreviewTotal}: <strong>{formatCents(preview.totalCents)}</strong>
-                  </span>
-                  <span>
-                    {vi.orders.bulkPreviewPaid}:{' '}
-                    <strong>{formatCents(preview.netPaidCents)}</strong>
-                  </span>
-                  <span>
-                    {vi.orders.bulkPreviewOutstanding}:{' '}
-                    <strong>{formatCents(preview.outstandingCents)}</strong>
-                  </span>
-                  {preview.blockedCount > 0 ? (
-                    <span className="text-destructive">
-                      {preview.blockedCount} đơn không thể xóa (đang trong chuyến giao)
+                <>
+                  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums">
+                    <span>
+                      {vi.orders.bulkPreviewTotal}:{' '}
+                      <strong>{formatCents(preview.totalCents)}</strong>
                     </span>
+                    <span>
+                      {vi.orders.bulkPreviewPaid}:{' '}
+                      <strong>{formatCents(preview.netPaidCents)}</strong>
+                    </span>
+                    <span>
+                      {vi.orders.bulkPreviewOutstanding}:{' '}
+                      <strong>{formatCents(preview.outstandingCents)}</strong>
+                    </span>
+                  </div>
+                  {preview.rows.some((row) => row.activeTripNumber) ? (
+                    <div className="mt-2 rounded-md border border-amber-300/60 bg-amber-50 p-2">
+                      <ul className="space-y-1">
+                        {preview.rows
+                          .filter((row) => row.activeTripNumber)
+                          .map((row) => (
+                            <li key={row.orderId} className="text-xs text-amber-900">
+                              <span className="font-medium tabular-nums">{row.orderNumber}</span>{' '}
+                              {vi.orders.bulkInTripNote(row.activeTripNumber!)}
+                            </li>
+                          ))}
+                      </ul>
+                    </div>
                   ) : null}
-                </div>
+                </>
               ) : null}
               <div className="mt-2.5 flex gap-2">
                 <button
@@ -477,11 +442,6 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
                         title={row.customerName}
                       >
                         {row.customerName}
-                        {row.isTest ? (
-                          <span className="ml-1.5 rounded-sm bg-amber-100 px-1 py-0.5 text-[10px] font-medium text-amber-800">
-                            {vi.orders.testBadge}
-                          </span>
-                        ) : null}
                       </span>
                       <span className="block text-xs text-muted-foreground tabular-nums">
                         {row.orderNumber}
@@ -579,11 +539,6 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
                       title={row.customerName}
                     >
                       {row.customerName}
-                      {row.isTest ? (
-                        <span className="ml-1 rounded-sm bg-amber-100 px-1 py-0.5 text-[10px] font-medium text-amber-800">
-                          {vi.orders.testBadge}
-                        </span>
-                      ) : null}
                     </span>
                     <span className="shrink-0 text-sm font-semibold tabular-nums">
                       {formatCents(row.totalCents)}
