@@ -38,14 +38,12 @@ export function RoutePlanner({
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [startError, setStartError] = useState<string | null>(null);
-  const [altOriginOpen, setAltOriginOpen] = useState(false);
-  const [altOrigin, setAltOrigin] = useState('');
   const [pending, startTransition] = useTransition();
   const idempotencyKey = useRef(crypto.randomUUID());
   const planningRef = useRef(false);
 
   const plan = useCallback(
-    async (orderedIds: string[], respectOrder: boolean, originText = '') => {
+    async (orderedIds: string[], respectOrder: boolean) => {
       if (planningRef.current) return;
       planningRef.current = true;
       setLoading(true);
@@ -55,7 +53,6 @@ export function RoutePlanner({
           businessDate,
           orderIds: orderedIds,
           manualOrder: respectOrder ? orderedIds : undefined,
-          originText,
         });
         if ('proposal' in result && result.proposal) {
           setProposal(result.proposal);
@@ -160,6 +157,29 @@ export function RoutePlanner({
               </ul>
             </div>
           ) : null}
+
+          {/* fixed starting address — read-only, configured in Settings */}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-success/40 bg-success/[0.06] px-4 py-2.5">
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-success text-xs font-bold text-white">
+              ★
+            </span>
+            <p className="min-w-0 flex-1 text-sm text-foreground">
+              <span className="font-medium">{vi.trips.originLabel}: </span>
+              <span>
+                {displayLocationText({
+                  text: proposal.origin.text,
+                  formattedAddress: proposal.origin.formattedAddress,
+                  googleMapsUrl: proposal.origin.googleMapsUrl,
+                })}
+              </span>
+            </p>
+            <Link
+              href="/settings"
+              className="shrink-0 text-xs font-medium text-muted-foreground underline outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {vi.trips.originSettingsLink}
+            </Link>
+          </div>
 
           {/* map */}
           <RouteMap proposal={proposal} />
@@ -301,36 +321,6 @@ export function RoutePlanner({
             </p>
           ) : null}
 
-          {/* alternative starting location */}
-          <div className="rounded-lg border border-border bg-card px-4 py-2.5">
-            <button
-              type="button"
-              onClick={() => setAltOriginOpen(!altOriginOpen)}
-              className="text-xs font-medium text-muted-foreground underline"
-            >
-              {vi.trips.altOriginLabel}
-            </button>
-            {altOriginOpen ? (
-              <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-                <input
-                  type="text"
-                  value={altOrigin}
-                  onChange={(event) => setAltOrigin(event.target.value)}
-                  placeholder={vi.trips.altOriginPlaceholder}
-                  className="min-w-0 flex-1 rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                />
-                <button
-                  type="button"
-                  disabled={loading || !altOrigin.trim()}
-                  onClick={() => void plan(ids, true, altOrigin.trim())}
-                  className="rounded-md border border-border px-3 py-2 text-sm font-medium disabled:opacity-40"
-                >
-                  {vi.trips.altOriginApply}
-                </button>
-              </div>
-            ) : null}
-          </div>
-
           {/* actions */}
           <div className="sticky bottom-4 z-10 flex flex-col gap-2 rounded-lg border border-primary/40 bg-card p-3 shadow-lg md:bottom-4 sm:flex-row">
             <button
@@ -350,7 +340,6 @@ export function RoutePlanner({
                   const result = await startTripAction({
                     businessDate,
                     orderedIds: proposal.orderedIds,
-                    origin: proposal.origin,
                     routeMetadata: {
                       provider: proposal.provider,
                       optimized: proposal.optimized,

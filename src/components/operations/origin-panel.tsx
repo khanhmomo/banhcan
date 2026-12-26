@@ -3,6 +3,7 @@
 import { useState, useTransition } from 'react';
 
 import { vi } from '@/lib/vi';
+import { AddressAutocompleteInput } from '@/components/operations/address-autocomplete-input';
 import { setDeliveryOriginAction } from '@/server/actions/operations';
 
 export function OriginPanel({ current }: { current: string | null }) {
@@ -44,12 +45,11 @@ export function OriginPanel({ current }: { current: string | null }) {
             });
           }}
         >
-          <input
-            type="text"
+          <AddressAutocompleteInput
             value={text}
-            onChange={(event) => setText(event.target.value)}
+            onChange={setText}
             placeholder={vi.settings.originPlaceholder}
-            className="min-w-0 flex-1 rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
           <button
             type="submit"

@@ -4,59 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { TripProposal } from '@/server/services/trips';
 import { vi } from '@/lib/vi';
-
-declare global {
-  interface Window {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    google?: any;
-  }
-}
-
-function decodePolyline(encoded: string): Array<[number, number]> {
-  const points: Array<[number, number]> = [];
-  let index = 0;
-  let lat = 0;
-  let lng = 0;
-  while (index < encoded.length) {
-    for (const which of [0, 1]) {
-      let shift = 0;
-      let result = 0;
-      let byte: number;
-      do {
-        byte = encoded.charCodeAt(index++) - 63;
-        result |= (byte & 0x1f) << shift;
-        shift += 5;
-      } while (byte >= 0x20);
-      const delta = result & 1 ? ~(result >> 1) : result >> 1;
-      if (which === 0) lat += delta;
-      else lng += delta;
-    }
-    points.push([lat / 1e5, lng / 1e5]);
-  }
-  return points;
-}
-
-function loadMapsApi(key: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (window.google?.maps) {
-      resolve();
-      return;
-    }
-    const existing = document.querySelector('script[data-banhcan-maps]');
-    if (existing) {
-      existing.addEventListener('load', () => resolve());
-      existing.addEventListener('error', () => reject(new Error('maps load failed')));
-      return;
-    }
-    const script = document.createElement('script');
-    script.dataset.banhcanMaps = '1';
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&language=vi`;
-    script.async = true;
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error('maps load failed'));
-    document.head.appendChild(script);
-  });
-}
+import { decodePolyline, loadMapsApi } from '@/lib/google-maps';
 
 /**
  * Route visualization. Uses the interactive Google Maps JS API when a browser
@@ -142,7 +90,7 @@ export function RouteMap({ proposal }: { proposal: TripProposal }) {
         } else if (points.length > 1) {
           new google.maps.Polyline({
             map,
-            path: [...points, points[0]],
+            path: points,
             strokeColor: '#b9480d',
             strokeWeight: 3,
             strokeOpacity: 0.7,

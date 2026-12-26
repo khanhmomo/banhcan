@@ -28,72 +28,67 @@ export function createGoogleProvider(apiKey: string): RoutingProvider {
           'unsupported',
         );
       }
-      const body: Record<string, unknown> = {
-        origin: toWaypoint(input.origin),
-        destination: toWaypoint(input.destination),
-        intermediates: input.stops.map((stop) => toWaypoint(stop.point)),
-        travelMode: 'DRIVE',
-        routingPreference: input.departureTime ? 'TRAFFIC_AWARE' : 'TRAFFIC_UNAWARE',
-        optimizeWaypointOrder: input.stops.length > 1 && !input.respectOrder,
-        computeAlternativeRoutes: false,
-      };
-      if (input.departureTime) {
-        body.departureTime = input.departureTime.toISOString();
-      }
+      // One-way routing: the journey runs origin → … → final stop. No return
+      // leg is ever requested, computed, or included in totals.
+      //
+      // Google's optimizeWaypointOrder permutes only the *intermediates* —
+      // the destination stays fixed. A truly open-ended one-way optimization
+      // therefore evaluates each stop as the candidate final destination
+      // (one request per candidate, in parallel) and keeps the cheapest
+      // total duration. Families plan a handful of stops once per trip, so
+      // the burst stays small; manual sequences always use a single request.
+      const shouldOptimize = input.stops.length > 1 && !input.respectOrder;
+      const candidates = shouldOptimize
+        ? input.stops.map((stop) => [stop])
+        : [[input.stops[input.stops.length - 1]!]];
 
-      const response = await fetch(ROUTES_ENDPOINT, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Goog-Api-Key': apiKey,
-          'X-Goog-FieldMask':
-            'routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline,routes.optimizedIntermediateWaypointIndex,routes.legs.duration,routes.legs.distanceMeters',
-        },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(15000),
+      const attempts = await Promise.all(
+        candidates.map(async ([finalStop]) => {
+          const intermediates = input.stops.filter((stop) => stop.key !== finalStop!.key);
+          const body: Record<string, unknown> = {
+            origin: toWaypoint(input.origin),
+            destination: toWaypoint(finalStop!.point),
+            intermediates: intermediates.map((stop) => toWaypoint(stop.point)),
+            travelMode: 'DRIVE',
+            routingPreference: input.departureTime ? 'TRAFFIC_AWARE' : 'TRAFFIC_UNAWARE',
+            optimizeWaypointOrder: shouldOptimize && intermediates.length > 1,
+            computeAlternativeRoutes: false,
+          };
+          if (input.departureTime) {
+            body.departureTime = input.departureTime.toISOString();
+          }
+          const route = await computeRoutes(apiKey, body);
+          return { route, finalStop: finalStop!, intermediates };
+        }),
+      );
+
+      // Cheapest total driving duration wins; distance breaks ties.
+      const scored = attempts.map((attempt) => ({
+        ...attempt,
+        durationSeconds: attempt.route.duration
+          ? Number.parseInt(attempt.route.duration.replace('s', ''), 10)
+          : null,
+        distanceMeters: attempt.route.distanceMeters ?? null,
+      }));
+      const best = scored.reduce((winner, candidate) => {
+        const candidateCost = candidate.durationSeconds ?? candidate.distanceMeters ?? Infinity;
+        const winnerCost = winner.durationSeconds ?? winner.distanceMeters ?? Infinity;
+        return candidateCost < winnerCost ? candidate : winner;
       });
-
-      if (!response.ok) {
-        const text = await response.text().catch(() => '');
-        if (response.status === 403) {
-          throw new RoutingError(
-            `Google Routes access denied: ${text.slice(0, 200)}`,
-            'credentials',
-          );
-        }
-        if (response.status === 429) {
-          throw new RoutingError('Google Routes quota exceeded', 'quota');
-        }
-        throw new RoutingError(
-          `Google Routes request failed (${response.status}): ${text.slice(0, 200)}`,
-          'unavailable',
-        );
-      }
-
-      const data = (await response.json()) as {
-        routes?: {
-          duration?: string;
-          distanceMeters?: number;
-          polyline?: { encodedPolyline?: string };
-          optimizedIntermediateWaypointIndex?: number[];
-          legs?: { duration?: string; distanceMeters?: number }[];
-        }[];
-      };
-      const route = data.routes?.[0];
-      if (!route) throw new RoutingError('Google Routes returned no route', 'unavailable');
 
       // Map optimized waypoint indices back to stop keys. Indices refer to
       // the order intermediates were submitted; absent for a single stop.
-      const permutation = route.optimizedIntermediateWaypointIndex;
-      const orderedKeys =
-        permutation && permutation.length === input.stops.length
-          ? permutation.map((index) => input.stops[index]!.key)
-          : input.stops.map((stop) => stop.key);
+      // The fixed destination is always the final stop of the journey.
+      const permutation = best.route.optimizedIntermediateWaypointIndex;
+      const orderedIntermediates =
+        permutation && permutation.length === best.intermediates.length
+          ? permutation.map((index) => best.intermediates[index]!.key)
+          : best.intermediates.map((stop) => stop.key);
+      const orderedKeys = [...orderedIntermediates, best.finalStop.key];
 
-      // A round trip with N stops produces N+1 legs following the optimized
-      // visit order: legs[0..N-1] each arrive at a stop, legs[N] is the
-      // return leg back to the destination.
-      const rawLegs = route.legs ?? [];
+      // A one-way route with N stops produces exactly N legs following the
+      // visit order — every leg arrives at a stop, none returns anywhere.
+      const rawLegs = best.route.legs ?? [];
       const legs = rawLegs.map((leg, index) => ({
         arriveStopKey: index < orderedKeys.length ? orderedKeys[index]! : null,
         distanceMeters: leg.distanceMeters ?? null,
@@ -103,18 +98,60 @@ export function createGoogleProvider(apiKey: string): RoutingProvider {
       return {
         orderedKeys,
         legs,
-        totalDistanceMeters: route.distanceMeters ?? null,
-        totalDurationSeconds: route.duration
-          ? Number.parseInt(route.duration.replace('s', ''), 10)
-          : null,
-        polyline: route.polyline?.encodedPolyline,
+        totalDistanceMeters: best.distanceMeters,
+        totalDurationSeconds: best.durationSeconds,
+        polyline: best.route.polyline?.encodedPolyline,
         provider: 'google',
-        optimized: input.stops.length > 1 && !input.respectOrder,
+        optimized: shouldOptimize,
         warnings: [],
         generatedAt: new Date(),
       };
     },
   };
+}
+
+type ComputeRouteResult = {
+  duration?: string;
+  distanceMeters?: number;
+  polyline?: { encodedPolyline?: string };
+  optimizedIntermediateWaypointIndex?: number[];
+  legs?: { duration?: string; distanceMeters?: number }[];
+};
+
+async function computeRoutes(
+  apiKey: string,
+  body: Record<string, unknown>,
+): Promise<ComputeRouteResult> {
+  const response = await fetch(ROUTES_ENDPOINT, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Goog-Api-Key': apiKey,
+      'X-Goog-FieldMask':
+        'routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline,routes.optimizedIntermediateWaypointIndex,routes.legs.duration,routes.legs.distanceMeters',
+    },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15000),
+  });
+
+  if (!response.ok) {
+    const text = await response.text().catch(() => '');
+    if (response.status === 403) {
+      throw new RoutingError(`Google Routes access denied: ${text.slice(0, 200)}`, 'credentials');
+    }
+    if (response.status === 429) {
+      throw new RoutingError('Google Routes quota exceeded', 'quota');
+    }
+    throw new RoutingError(
+      `Google Routes request failed (${response.status}): ${text.slice(0, 200)}`,
+      'unavailable',
+    );
+  }
+
+  const data = (await response.json()) as { routes?: ComputeRouteResult[] };
+  const route = data.routes?.[0];
+  if (!route) throw new RoutingError('Google Routes returned no route', 'unavailable');
+  return route;
 }
 
 function toWaypoint(point: OptimizeInput['origin']): Record<string, unknown> {

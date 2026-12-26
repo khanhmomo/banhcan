@@ -313,7 +313,12 @@ export default async function DeliveryPage({
             >
               <TripPlanner
                 rows={eligible.map(toPlannerRow)}
-                originConfigured={Boolean(origin)}
+                originConfigured={Boolean(
+                  origin &&
+                    ((origin.lat !== undefined && origin.lng !== undefined) ||
+                      origin.placeId ||
+                      origin.formattedAddress),
+                )}
                 businessDate={date}
               />
             </Section>

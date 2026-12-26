@@ -84,7 +84,6 @@ async function planFor(orderIds: string[], extra: Record<string, unknown> = {}) 
   return services.planTrip(driver, {
     businessDate,
     orderIds,
-    originText: '',
     ...extra,
   });
 }

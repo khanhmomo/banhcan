@@ -86,7 +86,6 @@ async function startFor(orderIds: string[]) {
   const proposal = await services.planTrip(driver, {
     businessDate,
     orderIds,
-    originText: '',
   });
   return services.startTrip(driver, {
     businessDate,
@@ -532,7 +531,6 @@ test('financial consistency: trip deletion does not change order revenue', async
   const proposal = await services.planTrip(driver, {
     businessDate: reportDate,
     orderIds: [id],
-    originText: '',
   });
   const started = await services.startTrip(driver, {
     businessDate: reportDate,

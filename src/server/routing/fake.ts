@@ -19,11 +19,12 @@ export const fakeProvider: RoutingProvider = {
       distanceMeters: 3000 + (hashKey(stop.key) % 7000),
       durationSeconds: 420 + ((hashKey(stop.key) + index) % 600),
     }));
-    const totalDistance = legs.reduce((sum, leg) => sum + (leg.distanceMeters ?? 0), 0) + 4000;
-    const totalDuration = legs.reduce((sum, leg) => sum + (leg.durationSeconds ?? 0), 0) + 600;
+    // One-way totals: the journey ends at the final stop — no return leg.
+    const totalDistance = legs.reduce((sum, leg) => sum + (leg.distanceMeters ?? 0), 0);
+    const totalDuration = legs.reduce((sum, leg) => sum + (leg.durationSeconds ?? 0), 0);
     return {
       orderedKeys: sorted.map((stop) => stop.key),
-      legs: [...legs, { arriveStopKey: null, distanceMeters: 4000, durationSeconds: 600 }],
+      legs,
       totalDistanceMeters: totalDistance,
       totalDurationSeconds: totalDuration,
       provider: 'fake',

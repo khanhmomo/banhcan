@@ -544,7 +544,7 @@ export const vi = {
     stopsCount: (count: number) => `${count} điểm giao`,
     totalDistance: 'Tổng quãng đường',
     totalDuration: 'Tổng thời gian lái',
-    estimatedReturn: 'Về đến nơi khoảng',
+    estimatedReturn: 'Xong đơn cuối khoảng',
     manualSequenceLabel: 'Thứ tự tự chọn — chưa tối ưu',
     optimizedLabel: 'Đã tối ưu theo đường thật',
     manualProviderNotice:
@@ -557,10 +557,8 @@ export const vi = {
     startingTrip: 'Đang tạo chuyến…',
     windowWarnings: 'Cảnh báo khung giờ',
     backToEdit: 'Quay lại chọn đơn',
-    altOriginLabel: 'Xuất phát từ nơi khác',
-    altOriginPlaceholder: 'Nhập địa chỉ hoặc link Google Maps xuất phát…',
-    altOriginApply: 'Tính lại từ điểm này',
-    altOriginActive: 'Đang xuất phát từ địa chỉ tùy chọn',
+    originLabel: 'Xuất phát từ',
+    originSettingsLink: 'Cài đặt điểm xuất phát',
     // active trip
     progress: (done: number, total: number) => `Điểm giao ${done}/${total}`,
     navigate: 'Chỉ đường',
@@ -645,7 +643,7 @@ export const vi = {
   settings: {
     originTitle: 'Điểm xuất phát',
     originBody:
-      'Địa chỉ bếp/nhà nơi chuyến giao bắt đầu và kết thúc. Nhập địa chỉ hoặc dán link Google Maps.',
+      'Địa chỉ bếp nơi mọi chuyến giao hàng bắt đầu. Nhập địa chỉ đầy đủ hoặc dán link Google Maps — lưu một lần, dùng cho mọi chuyến.',
     originPlaceholder: 'Ví dụ: 12345 Example Lane, Houston, TX hoặc link Google Maps',
     originSave: 'Lưu điểm xuất phát',
     originSaved: 'Đã lưu điểm xuất phát.',

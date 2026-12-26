@@ -88,12 +88,10 @@ async function main() {
   const proposal = await tripsSvc.planTrip(device, {
     businessDate: today,
     orderIds: chosen,
-    originText: '',
   });
   const started = await tripsSvc.startTrip(device, {
     businessDate: today,
     orderedIds: proposal.orderedIds,
-    origin: proposal.origin,
     routeMetadata: {
       provider: proposal.provider,
       optimized: proposal.optimized,

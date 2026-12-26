@@ -18,8 +18,6 @@ export type OptimizeStop = {
 
 export type OptimizeInput = {
   origin: RoutablePoint;
-  /** Return location — usually the same as the origin. */
-  destination: RoutablePoint;
   stops: OptimizeStop[];
   departureTime?: Date;
   /** When true, keep the given stop order — compute real road costs for a
@@ -28,7 +26,8 @@ export type OptimizeInput = {
 };
 
 export type RouteLeg = {
-  /** Key of the stop this leg arrives at, or null for the return leg. */
+  /** Key of the stop this leg arrives at. Routes are one-way, origin to final
+   * stop — no return leg is ever computed or included. */
   arriveStopKey: string | null;
   distanceMeters: number | null;
   durationSeconds: number | null;

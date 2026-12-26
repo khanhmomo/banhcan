@@ -8,6 +8,7 @@ import type { Session } from '@/server/session';
 import { getDb, getMongoClientPromise } from '@/server/db/mongo';
 import type {
   CounterDocument,
+  DeliveryOriginSetting,
   OrderDocument,
   PaymentEventDocument,
   TripDocument,
@@ -61,7 +62,6 @@ export function tripEligible(order: OrderDocument): boolean {
 const planInputSchema = z.object({
   businessDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   orderIds: z.array(objectIdSchema).min(1).max(25),
-  originText: z.string().trim().max(500).default(''),
   manualOrder: z.array(objectIdSchema).max(25).optional(),
 });
 
@@ -285,6 +285,76 @@ function buildProposal(
 }
 
 /**
+ * Load the configured Default Starting Address and guarantee it is routable.
+ * Legacy configurations saved before geocoding verification (or while the
+ * provider was unreachable) may lack coordinates — one self-healing
+ * re-resolution is attempted and persisted. Hard validation errors
+ * otherwise: routing must never silently fall back to anything else.
+ */
+async function requireRoutableOrigin(db: Db): Promise<TripProposal['origin']> {
+  const configured = await getDeliveryOrigin();
+  if (!configured) {
+    throw new ServiceError(
+      'Delivery origin is not configured. Set Điểm xuất phát in Settings first.',
+      'validation',
+    );
+  }
+  const routable = Boolean(
+    (configured.lat !== undefined && configured.lng !== undefined) ||
+      configured.placeId ||
+      configured.formattedAddress,
+  );
+  if (routable) {
+    return {
+      text: configured.text,
+      formattedAddress: configured.formattedAddress,
+      lat: configured.lat,
+      lng: configured.lng,
+      placeId: configured.placeId,
+      googleMapsUrl: configured.googleMapsUrl,
+    };
+  }
+
+  // Self-heal: re-run the resolution pipeline — geocoding may succeed now.
+  const { resolveLocationText } = await import('@/server/services/locations');
+  const { snapshot } = await resolveLocationText(db, configured.text);
+  const healed = Boolean(
+    (snapshot.lat !== undefined && snapshot.lng !== undefined) ||
+      snapshot.placeId ||
+      snapshot.formattedAddress,
+  );
+  if (!healed) {
+    throw new ServiceError(
+      'Điểm xuất phát chưa xác minh được vị trí. Vào Cài đặt và lưu lại bằng địa chỉ đầy đủ hoặc link Google Maps.',
+      'validation',
+    );
+  }
+  await db
+    .collection<DeliveryOriginSetting>('settings')
+    .updateOne(
+      { _id: 'deliveryOrigin' },
+      {
+        $set: {
+          formattedAddress: snapshot.formattedAddress,
+          googleMapsUrl: snapshot.googleMapsUrl,
+          placeId: snapshot.placeId,
+          lat: snapshot.lat,
+          lng: snapshot.lng,
+          updatedAt: new Date(),
+        },
+      },
+    );
+  return {
+    text: configured.text,
+    formattedAddress: snapshot.formattedAddress,
+    lat: snapshot.lat,
+    lng: snapshot.lng,
+    placeId: snapshot.placeId,
+    googleMapsUrl: snapshot.googleMapsUrl ?? configured.googleMapsUrl,
+  };
+}
+
+/**
  * Plan a trip: validate eligibility, resolve the origin, and compute a
  * proposed route through the configured provider. Nothing is persisted.
  * When manualOrder is supplied, the given order is kept and real road costs
@@ -294,42 +364,10 @@ export async function planTrip(actor: Session, rawInput: unknown): Promise<TripP
   const input = planInputSchema.parse(rawInput);
   const db = await getDb();
 
-  // Origin: explicit override or the configured default.
-  let origin: TripProposal['origin'];
-  if (input.originText) {
-    const { resolveLocationText } = await import('@/server/services/locations');
-    const { snapshot } = await resolveLocationText(db, input.originText);
-    if (!isRoutable(snapshot) && snapshot.resolution === 'unresolved') {
-      throw new ServiceError(
-        'Starting point is not a recognizable address. Configure Điểm xuất phát in Settings.',
-        'validation',
-      );
-    }
-    origin = {
-      text: input.originText,
-      formattedAddress: snapshot.formattedAddress,
-      lat: snapshot.lat,
-      lng: snapshot.lng,
-      placeId: snapshot.placeId,
-      googleMapsUrl: snapshot.googleMapsUrl,
-    };
-  } else {
-    const configured = await getDeliveryOrigin();
-    if (!configured) {
-      throw new ServiceError(
-        'Delivery origin is not configured. Set Điểm xuất phát in Settings first.',
-        'validation',
-      );
-    }
-    origin = {
-      text: configured.text,
-      formattedAddress: configured.formattedAddress,
-      lat: configured.lat,
-      lng: configured.lng,
-      placeId: configured.placeId,
-      googleMapsUrl: configured.googleMapsUrl,
-    };
-  }
+  // Origin: always the configured Default Starting Address — no per-trip
+  // overrides exist. Missing or invalid configuration blocks planning with
+  // an actionable error; there is never a silent fallback.
+  const origin = await requireRoutableOrigin(db);
 
   const orders = await loadProposalOrders(db, input.orderIds);
   const paidByOrder = await loadPaymentsMap(db, orders);
@@ -350,7 +388,6 @@ export async function planTrip(actor: Session, rawInput: unknown): Promise<TripP
   try {
     result = await provider.optimize({
       origin: toPoint({ ...origin, text: origin.text }),
-      destination: toPoint({ ...origin, text: origin.text }),
       stops: orderList.map((order) => ({
         key: order._id.toString(),
         point: toPoint(order.locationSnapshot!),
@@ -368,7 +405,6 @@ export async function planTrip(actor: Session, rawInput: unknown): Promise<TripP
     const { manualProvider } = await import('@/server/routing/manual');
     result = await manualProvider.optimize({
       origin: toPoint({ ...origin, text: origin.text }),
-      destination: toPoint({ ...origin, text: origin.text }),
       stops: orderList.map((order) => ({
         key: order._id.toString(),
         point: toPoint(order.locationSnapshot!),
@@ -394,14 +430,6 @@ export async function planTrip(actor: Session, rawInput: unknown): Promise<TripP
 const startInputSchema = z.object({
   businessDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   orderedIds: z.array(objectIdSchema).min(1).max(25),
-  origin: z.object({
-    text: z.string().max(500),
-    formattedAddress: z.string().max(500).optional(),
-    lat: z.number().optional(),
-    lng: z.number().optional(),
-    placeId: z.string().max(300).optional(),
-    googleMapsUrl: z.string().max(1000).optional(),
-  }),
   routeMetadata: z.object({
     provider: z.string().max(40),
     optimized: z.boolean(),
@@ -439,6 +467,11 @@ export async function startTrip(actor: Session, rawInput: unknown) {
   const input = startInputSchema.parse(rawInput);
   const client = await getMongoClientPromise();
   const db = await getDb();
+
+  // The snapshot always comes from the configured Default Starting Address
+  // as it is right now — client-supplied origin data is never trusted, so
+  // later setting changes cannot alter this trip and vice versa.
+  const origin = await requireRoutableOrigin(db);
 
   const existingKey = await tripsCollection(db).findOne({
     creationIdempotencyKey: input.creationIdempotencyKey,
@@ -532,7 +565,7 @@ export async function startTrip(actor: Session, rawInput: unknown) {
         businessDate: input.businessDate,
         status: 'active',
         activeKey: 'active',
-        originSnapshot: input.origin,
+        originSnapshot: origin,
         stops,
         routeMetadata: {
           provider: input.routeMetadata.provider,
@@ -989,7 +1022,6 @@ export async function reoptimizeTrip(actor: Session, rawInput: unknown) {
   try {
     result = await provider.optimize({
       origin: toPoint(trip.originSnapshot),
-      destination: toPoint(trip.originSnapshot),
       stops: unresolved.map((stop) => ({
         key: stop.stopId,
         point: {

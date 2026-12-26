@@ -8,11 +8,14 @@ just without optimization, distances, or the interactive map.
 
 1. Go to https://console.cloud.google.com/ and create (or select) a project, e.g. `banhcan-ops`.
 2. Enable billing on the project (required even though usage will almost certainly stay inside the free tier).
-3. Under **APIs & Services → Library**, enable all three:
+3. Under **APIs & Services → Library**, enable all four:
    - **Routes API** — server-side route optimization (`computeRoutes`).
    - **Maps JavaScript API** — the interactive preview map in the browser.
    - **Geocoding API** — verifies street addresses so they become routing-ready.
      Direct link: https://console.cloud.google.com/apis/library/geocoding-backend.googleapis.com
+   - **Places API** — address autocomplete in Settings → Điểm xuất phát.
+     Optional: without it the field still accepts typed addresses and Google
+     Maps links, and the server geocodes them on save.
 4. Under **APIs & Services → Credentials**, create **two** API keys:
    - `banhcan-server` — used only by the backend.
    - `banhcan-browser` — used only by the preview map in the browser.
@@ -27,7 +30,8 @@ just without optimization, distances, or the interactive map.
 - Application restrictions: **HTTP referrers** → add:
   - `https://banhcan.ktprod.com/*`
   - `http://localhost:3000/*` (development)
-- API restrictions: **Restrict key** → select only **Maps JavaScript API**.
+- API restrictions: **Restrict key** → select **Maps JavaScript API** and **Places API**
+  (Places powers the settings autocomplete; omit it to skip autocomplete).
 
 This key is embedded in the page by design — referrer restriction is what protects it.
 
@@ -50,7 +54,20 @@ Under **Billing → Budgets & alerts**, create a small budget (e.g. $10/month)
 with email alerts at 50%/90%/100%. Optionally set a per-day quota cap on the
 Routes API under **APIs & Services → Routes API → Quotas**.
 
-## 5. Expected cost for this family business
+## 5. One-way routing and autocomplete cost notes
+
+Routes are **one-way**: origin → … → final delivery stop, with no return
+leg. Because Google's `optimizeWaypointOrder` permutes only intermediate
+waypoints (the destination stays fixed), a truly open-ended optimization
+evaluates each stop as the candidate final destination — one API request per
+candidate, in parallel — and keeps the cheapest total driving duration. A
+5-stop trip therefore uses up to 5 requests per preview instead of 1; a heavy
+day stays around a few dozen requests, still far inside the free monthly
+allotment and effectively $0. Places autocomplete uses session tokens, so a
+settings update costs one autocomplete session at most (and the setting is
+changed rarely).
+
+## 6. Expected cost for this family business
 
 Pricing (as of the M3 implementation research — verify current rates):
 
@@ -68,7 +85,7 @@ Waypoints: up to 25 intermediate stops per request — far above a family's
 daily delivery count. Requests with more than 10 intermediate waypoints are
 billed at a higher tier, which is irrelevant at this volume.
 
-## 6. Verifying the integration
+## 7. Verifying the integration
 
 After redeploying with keys:
 
