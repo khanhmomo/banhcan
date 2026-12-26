@@ -89,6 +89,17 @@
     touch-action: manipulation;
   }
 
+  /* iOS Safari auto-zooms focused form fields below 16px — pin them to at
+     least 16px on handheld screens so focus never triggers a viewport zoom.
+     Desktop typography is unaffected. */
+  @media (max-width: 767px) {
+    input,
+    select,
+    textarea {
+      font-size: max(1rem, 16px);
+    }
+  }
+
   ::selection {
     background: color-mix(in srgb, var(--primary) 22%, transparent);
   }
