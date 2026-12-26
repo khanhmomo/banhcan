@@ -12,15 +12,27 @@ function check(name, cond) {
 }
 
 const { storageState } = await signIn(browser);
-const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, storageState })).newPage();
+const page = await (
+  await browser.newContext({ viewport: { width: 390, height: 844 }, storageState })
+).newPage();
 
 // pick the first customer in the list
 await page.goto(`${base}/customers`);
 await page.waitForLoadState('networkidle');
-const hrefs = await page.locator('a[href^="/customers/"]').evaluateAll((els) => els.map((e) => e.getAttribute('href')).filter((h) => /\/customers\/[a-f0-9]{24}$/.test(h ?? '')));
-if (!hrefs.length) { console.log('FAIL no customers in list'); process.exit(1); }
+const hrefs = await page
+  .locator('a[href^="/customers/"]')
+  .evaluateAll((els) =>
+    els
+      .map((e) => e.getAttribute('href'))
+      .filter((h) => /\/customers\/[a-f0-9]{24}$/.test(h ?? '')),
+  );
+if (!hrefs.length) {
+  console.log('FAIL no customers in list');
+  process.exit(1);
+}
 const firstCustomer = page.locator(`a[href="${hrefs[0]}"]`).first();
-const customerName = (await firstCustomer.locator('p, span, div').first().textContent())?.trim() || '';
+const customerName =
+  (await firstCustomer.locator('p, span, div').first().textContent())?.trim() || '';
 await firstCustomer.click();
 await page.waitForURL(`**${hrefs[0]}`, { timeout: 10000 });
 await page.waitForLoadState('networkidle');
@@ -49,7 +61,11 @@ check('customer removed from /customers list', stillListed === 0);
 // detail page now 404s
 await page.goto(customerUrl);
 await page.waitForLoadState('networkidle');
-const notFound = await page.locator('text=/không|404|not found/i').first().isVisible().catch(() => false);
+const notFound = await page
+  .locator('text=/không|404|not found/i')
+  .first()
+  .isVisible()
+  .catch(() => false);
 check('deleted customer detail page 404s', notFound);
 
 // search does not find them
@@ -103,12 +119,18 @@ await page.waitForTimeout(1500);
 // verify at database level: customer gone entirely
 const client = new MongoClient(uri);
 await client.connect();
-const docs = await client.db('banhcan_qaenv').collection('customers')
-  .find({ displayName: customerName }).toArray();
+const docs = await client
+  .db('banhcan_qaenv')
+  .collection('customers')
+  .find({ displayName: customerName })
+  .toArray();
 check('customer permanently removed from database', docs.length === 0);
 // and their orders retain snapshots
-const orders = await client.db('banhcan_qaenv').collection('orders')
-  .find({ 'customerSnapshot.displayName': customerName }).toArray();
+const orders = await client
+  .db('banhcan_qaenv')
+  .collection('orders')
+  .find({ 'customerSnapshot.displayName': customerName })
+  .toArray();
 console.log(`orders with snapshot retained: ${orders.length}`);
 await client.close();
 

@@ -371,6 +371,13 @@ try {
     await cooking.first().click();
     await page.waitForTimeout(900);
   }
+  // fully-prepared tickets leave the default "Chưa làm" tab — switch to
+  // "Đã làm" where their pack actions live
+  await page
+    .getByRole('button', { name: /Đã làm/ })
+    .first()
+    .click();
+  await page.waitForTimeout(900);
   for (let guard = 0; guard < 12; guard += 1) {
     const packing = page.getByRole('button', { name: 'Đóng gói', exact: true });
     if ((await packing.count()) === 0) break;

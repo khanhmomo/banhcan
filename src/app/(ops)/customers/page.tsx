@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Plus, Search } from 'lucide-react';
 
 import { ConfigurationNotice } from '@/components/operations/configuration-notice';
+import { CustomerList } from '@/components/operations/customer-list';
 import { PageHeader } from '@/components/operations/page-header';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -60,36 +61,17 @@ export default async function CustomersPage({
         />
       </form>
 
-      <div className="overflow-hidden rounded-lg border border-border bg-card">
-        {customers.map((customer) => (
-          <Link
-            key={customer._id.toString()}
-            href={`/customers/${customer._id.toString()}`}
-            className="flex items-center justify-between gap-3 border-b border-border/60 px-4 py-2.5 outline-none last:border-0 hover:bg-accent/50 focus-visible:bg-accent"
-          >
-            <div className="min-w-0">
-              <p className="truncate text-sm font-medium">{customer.displayName}</p>
-              <p className="text-xs text-muted-foreground tabular-nums">
-                {formatPhone(customer.phoneE164)}
-              </p>
-            </div>
-            <div className="shrink-0 text-right">
-              {customer.savedAddresses[0] ? (
-                <p className="max-w-44 truncate text-xs text-muted-foreground sm:max-w-64">
-                  {customer.savedAddresses[0].line1}, {customer.savedAddresses[0].city}
-                </p>
-              ) : (
-                <p className="text-xs text-muted-foreground">{vi.customers.noSavedAddress}</p>
-              )}
-            </div>
-          </Link>
-        ))}
-        {!customers.length ? (
-          <p className="px-4 py-10 text-center text-sm text-muted-foreground">
-            {query ? vi.customers.emptySearch : vi.customers.empty}
-          </p>
-        ) : null}
-      </div>
+      <CustomerList
+        rows={customers.map((customer) => ({
+          id: customer._id.toString(),
+          displayName: customer.displayName,
+          phone: formatPhone(customer.phoneE164),
+          firstAddress: customer.savedAddresses[0]
+            ? `${customer.savedAddresses[0].line1}, ${customer.savedAddresses[0].city}`
+            : undefined,
+        }))}
+        emptyMessage={query ? vi.customers.emptySearch : vi.customers.empty}
+      />
     </div>
   );
 }

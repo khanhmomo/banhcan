@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState, useTransition } from 'react';
-import { Check, Maximize, Minimize, TriangleAlert, Undo2 } from 'lucide-react';
+import { Check, TriangleAlert, Undo2 } from 'lucide-react';
 
 import { PROTEIN_LABELS } from '@/lib/labels';
 import { vi } from '@/lib/vi';
@@ -29,32 +29,21 @@ export type KitchenUnit = {
 const NEXT_STATE = { pending: 'prepared', prepared: 'packed' } as const;
 const PREV_STATE = { prepared: 'pending', packed: 'prepared' } as const;
 
-type TicketState = 'pending' | 'progress' | 'ready';
-
-function ticketState(units: KitchenUnit[]): TicketState {
-  const packed = units.filter((unit) => unit.kitchenState === 'packed').length;
-  if (packed === units.length) return 'ready';
-  if (packed > 0 || units.some((unit) => unit.kitchenState === 'prepared')) return 'progress';
-  return 'pending';
-}
-
 function shortNumber(orderNumber: string) {
   const suffix = orderNumber.split('-').pop() ?? orderNumber;
   return `#${suffix}`;
 }
 
-const filterTabs: { key: 'active' | 'pending' | 'progress' | 'ready'; label: string }[] = [
-  { key: 'active', label: vi.kitchen.filterActive },
-  { key: 'pending', label: vi.kitchen.filterPending },
-  { key: 'progress', label: vi.kitchen.filterProgress },
-  { key: 'ready', label: vi.kitchen.filterReady },
+const filterTabs: { key: 'pending' | 'prepared' | 'packed'; label: string }[] = [
+  { key: 'pending', label: vi.kitchenStates.pending },
+  { key: 'prepared', label: vi.kitchenStates.prepared },
+  { key: 'packed', label: vi.kitchenStates.packed },
 ];
 
 export function KitchenBoard({ units }: { units: KitchenUnit[] }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const [filter, setFilter] = useState<'active' | 'pending' | 'progress' | 'ready'>('active');
-  const [fullscreen, setFullscreen] = useState(false);
+  const [filter, setFilter] = useState<'pending' | 'prepared' | 'packed'>('pending');
 
   // Multi-device sync: the kitchen display is typically a shared screen while
   // orders are entered on other devices. Poll like Driver Mode does — cheap
@@ -71,16 +60,6 @@ export function KitchenBoard({ units }: { units: KitchenUnit[] }) {
     });
   }
 
-  async function toggleFullscreen() {
-    if (!document.fullscreenElement) {
-      await document.documentElement.requestFullscreen().catch(() => {});
-      setFullscreen(true);
-    } else {
-      await document.exitFullscreen().catch(() => {});
-      setFullscreen(false);
-    }
-  }
-
   const tickets = useMemo(() => {
     const grouped = new Map<string, KitchenUnit[]>();
     for (const unit of units) {
@@ -90,7 +69,6 @@ export function KitchenBoard({ units }: { units: KitchenUnit[] }) {
       .map(([orderId, orderUnits]) => ({
         orderId,
         units: orderUnits,
-        state: ticketState(orderUnits),
       }))
       .sort((a, b) => {
         const aTime = a.units[0].requestedWindow?.startLocal ?? '99:99';
@@ -99,51 +77,41 @@ export function KitchenBoard({ units }: { units: KitchenUnit[] }) {
       });
   }, [units]);
 
-  const visible = tickets.filter((ticket) => {
-    if (filter === 'active') return ticket.state !== 'ready';
-    return ticket.state === filter;
-  });
+  // A ticket appears in a tab when it has at least one portion in that state —
+  // the kitchen needs the full ticket context even when portions are mixed.
+  // Counts are portions, matching the summary strip.
+  const visible = tickets.filter((ticket) =>
+    ticket.units.some((unit) => unit.kitchenState === filter),
+  );
   const counts = {
-    active: tickets.filter((t) => t.state !== 'ready').length,
-    pending: tickets.filter((t) => t.state === 'pending').length,
-    progress: tickets.filter((t) => t.state === 'progress').length,
-    ready: tickets.filter((t) => t.state === 'ready').length,
+    pending: units.filter((unit) => unit.kitchenState === 'pending').length,
+    prepared: units.filter((unit) => unit.kitchenState === 'prepared').length,
+    packed: units.filter((unit) => unit.kitchenState === 'packed').length,
   };
 
   return (
     <div>
-      <div className="mb-4 flex items-center gap-2">
-        <div className="flex flex-1 flex-wrap gap-1 rounded-lg border border-border bg-card p-1">
+      <div className="mb-4">
+        <div className="flex gap-1 rounded-lg border border-border bg-card p-1">
           {filterTabs.map((tab) => (
             <button
               key={tab.key}
               type="button"
               onClick={() => setFilter(tab.key)}
               className={cn(
-                'flex h-8 shrink-0 items-center gap-1.5 rounded-md px-3 text-sm font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                'flex h-9 min-w-0 flex-1 items-center justify-center gap-0.5 rounded-md px-0.5 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring sm:gap-1 sm:text-sm',
                 filter === tab.key
                   ? 'bg-secondary text-foreground'
                   : 'text-muted-foreground hover:text-foreground',
               )}
             >
-              {tab.label}
-              <span className="text-xs text-muted-foreground tabular-nums">{counts[tab.key]}</span>
+              <span className="truncate">{tab.label}</span>
+              <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums sm:text-xs">
+                {counts[tab.key]}
+              </span>
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          onClick={() => void toggleFullscreen()}
-          aria-label={fullscreen ? vi.common.exitFullscreen : vi.common.fullscreen}
-          title={fullscreen ? vi.common.exitFullscreen : vi.common.fullscreen}
-          className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-card text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          {fullscreen ? (
-            <Minimize className="size-4" aria-hidden />
-          ) : (
-            <Maximize className="size-4" aria-hidden />
-          )}
-        </button>
       </div>
 
       {/* Masonry-style columns keep tickets at natural height */}
@@ -320,11 +288,7 @@ export function KitchenBoard({ units }: { units: KitchenUnit[] }) {
       </div>
       {!visible.length ? (
         <p className="rounded-lg border border-border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
-          {tickets.length
-            ? filter === 'active'
-              ? vi.kitchen.emptyReady
-              : vi.kitchen.emptyFilter
-            : vi.kitchen.emptyDate}
+          {tickets.length ? vi.kitchen.emptyFilter : vi.kitchen.emptyDate}
         </p>
       ) : null}
     </div>

@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 
 import { ConfigurationNotice } from '@/components/operations/configuration-notice';
 import { DateNav } from '@/components/operations/date-nav';
+import { FullscreenToggle } from '@/components/operations/fullscreen-toggle';
 import { KitchenBoard, type KitchenUnit } from '@/components/operations/kitchen-board';
 import { PageHeader } from '@/components/operations/page-header';
 import { StatStrip } from '@/components/operations/stat-strip';
@@ -57,29 +58,49 @@ export default async function KitchenPage({
       })),
     );
 
-  const unpacked = units.filter((unit) => unit.kitchenState !== 'packed').length;
-  const allergyInProgress = units.filter(
+  const stateCounts = {
+    pending: units.filter((unit) => unit.kitchenState === 'pending').length,
+    prepared: units.filter((unit) => unit.kitchenState === 'prepared').length,
+    packed: units.filter((unit) => unit.kitchenState === 'packed').length,
+  };
+  // Allergy safeguard: unpackaged allergy portions demand attention before
+  // packing — packaging must never silently mix them up.
+  const allergyUnpackaged = units.filter(
     (unit) => unit.allergyFlag && unit.kitchenState !== 'packed',
   ).length;
 
   return (
     <div>
-      <PageHeader title={vi.kitchen.title} actions={<DateNav />} />
+      <PageHeader
+        title={vi.kitchen.title}
+        actions={
+          <div className="flex items-center gap-2">
+            <DateNav />
+            <FullscreenToggle />
+          </div>
+        }
+      />
       <StatStrip
         stats={[
           { label: vi.kitchen.portions, value: units.length },
           {
-            label: vi.kitchen.toFinish,
-            value: unpacked,
-            tone: unpacked ? 'warning' : 'success',
+            label: vi.kitchenStates.pending,
+            value: stateCounts.pending,
+            tone: stateCounts.pending ? 'warning' : 'default',
           },
+          { label: vi.kitchenStates.prepared, value: stateCounts.prepared },
           {
-            label: vi.kitchen.allergyNotPacked,
-            value: allergyInProgress,
-            tone: allergyInProgress ? 'destructive' : 'default',
+            label: vi.kitchenStates.packed,
+            value: stateCounts.packed,
+            tone: stateCounts.packed ? 'success' : 'default',
           },
         ]}
       />
+      {allergyUnpackaged ? (
+        <p className="mb-4 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-2.5 text-sm font-medium text-destructive">
+          {vi.kitchen.allergyWarning(allergyUnpackaged)}
+        </p>
+      ) : null}
       <KitchenBoard units={units} />
     </div>
   );
