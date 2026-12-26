@@ -77,10 +77,15 @@ export async function dailyReport(businessDate: string) {
 
   const receiptsByMethod: Record<string, number> = { cash: 0, zelle: 0, venmo: 0, other: 0 };
   const refundsByMethod: Record<string, number> = { cash: 0, zelle: 0, venmo: 0, other: 0 };
+  const tipsByMethod: Record<string, number> = { cash: 0, zelle: 0, venmo: 0, other: 0 };
   for (const event of events) {
     if (event.kind === 'receipt') receiptsByMethod[event.method] += event.cents;
-    else refundsByMethod[event.method] += event.cents;
+    else if (event.kind === 'refund') refundsByMethod[event.method] += event.cents;
+    else if (event.kind === 'tip') tipsByMethod[event.method] += event.cents;
+    else if (event.kind === 'tip_reversal') tipsByMethod[event.method] -= event.cents;
   }
+  const totalReceiptsCents = Object.values(receiptsByMethod).reduce((sum, cents) => sum + cents, 0);
+  const totalTipsCents = Object.values(tipsByMethod).reduce((sum, cents) => sum + cents, 0);
 
   const canceledCount = rows.filter((row) => row.order.state === 'canceled').length;
   return {
@@ -92,7 +97,13 @@ export async function dailyReport(businessDate: string) {
     events,
     receiptsByMethod,
     refundsByMethod,
-    totalReceiptsCents: Object.values(receiptsByMethod).reduce((sum, cents) => sum + cents, 0),
+    tipsByMethod,
+    totalReceiptsCents,
+    totalTipsCents,
+    // Total funds actually received = order payments + tips. Tips never
+    // overlap with receipts — the kinds are disjoint — so this cannot
+    // double-count any transaction.
+    totalFundsCents: totalReceiptsCents + totalTipsCents,
     totalRefundsCents: Object.values(refundsByMethod).reduce((sum, cents) => sum + cents, 0),
   };
 }
@@ -113,6 +124,7 @@ export async function receiptsTrend(endBusinessDate: string, days = 7) {
     totals.set(addDays(endBusinessDate, -offset), 0);
   }
   for (const event of events) {
+    if (event.kind === 'tip' || event.kind === 'tip_reversal') continue;
     const key = toBusinessDate(event.receivedAt.toISOString());
     const signed = event.kind === 'refund' ? -event.cents : event.cents;
     totals.set(key, (totals.get(key) ?? 0) + signed);

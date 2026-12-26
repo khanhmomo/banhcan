@@ -677,6 +677,14 @@ export const vi = {
     originCurrent: 'Điểm xuất phát hiện tại',
     originEmpty: 'Chưa đặt điểm xuất phát.',
   },
+  tips: {
+    label: 'Tip',
+    record: 'Ghi tip',
+    correct: 'Sửa tip',
+    correctConfirm: 'Đảo khoản tip này để ghi lại?',
+    corrected: 'Đã sửa',
+    methodLabel: 'Hình thức tip',
+  },
   receivables: {
     ordersCount: 'đơn',
     deliveredLabel: 'đã giao',

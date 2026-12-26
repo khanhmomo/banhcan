@@ -197,6 +197,7 @@ async function loadPaymentsMap(db: Db, orders: OrderDocument[]) {
   for (const order of orders) map.set(order._id.toString(), 0);
   for (const event of events) {
     const key = event.orderId.toString();
+    if (event.kind === 'tip' || event.kind === 'tip_reversal') continue;
     map.set(key, (map.get(key) ?? 0) + (event.kind === 'receipt' ? event.cents : -event.cents));
   }
   return map;
@@ -726,9 +727,13 @@ const completeOrderInputSchema = z.object({
   stopId: z.string().min(8).max(120),
   orderId: objectIdSchema,
   outcome: z.enum(['delivered_paid', 'delivered_unpaid']),
-  paymentMethod: z.enum(['cash', 'zelle', 'venmo', 'other']).optional(),
+  paymentMethod: z.enum(['cash', 'zelle']).optional(),
   expectedVersion: z.number().int().min(1),
   idempotencyKey: z.string().trim().min(8).max(120),
+  // Optional tip recorded atomically with the completion — separate from the
+  // order payment, never reducing the balance, possibly another method.
+  tipCents: z.number().int().min(0).max(100000).optional(),
+  tipMethod: z.enum(['cash', 'zelle']).optional(),
 });
 
 /**
@@ -815,6 +820,30 @@ export async function completeStopOrder(actor: Session, rawInput: unknown) {
             },
           });
         }
+      }
+
+      // Optional tip: recorded in the same transaction with a deterministic
+      // key — repeated taps cannot duplicate it, and it never counts toward
+      // the order balance. Method defaults to the order payment method.
+      if (input.tipCents && input.tipCents > 0) {
+        const method = input.tipMethod ?? input.paymentMethod;
+        if (!method) {
+          throw new ServiceError('Chọn hình thức thu tiền tip.', 'validation');
+        }
+        await insertPaymentWithLedgerLock({
+          db,
+          session,
+          actor,
+          input: {
+            orderId: order._id,
+            tripId: trip._id,
+            kind: 'tip',
+            cents: input.tipCents,
+            method,
+            receivedAt: now,
+            idempotencyKey: `${input.idempotencyKey}-tip`,
+          },
+        });
       }
 
       const orderUpdate = await ordersCollection(db).updateOne(

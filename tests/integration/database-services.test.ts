@@ -17,6 +17,10 @@ let services: {
   listOrdersWithPayments: typeof import('../../src/server/services/orders.ts').listOrdersWithPayments;
   recordPayment: typeof import('../../src/server/services/payments.ts').recordPayment;
   recordRefund: typeof import('../../src/server/services/payments.ts').recordRefund;
+  recordTip: typeof import('../../src/server/services/payments.ts').recordTip;
+  correctTip: typeof import('../../src/server/services/payments.ts').correctTip;
+  listPaymentsForOrder: typeof import('../../src/server/services/payments.ts').listPaymentsForOrder;
+  dailyReport: typeof import('../../src/server/services/reports.ts').dailyReport;
   setKitchenUnitState: typeof import('../../src/server/services/kitchen.ts').setKitchenUnitState;
   assertNotRateLimited: typeof import('../../src/server/rate-limit.ts').assertNotRateLimited;
   recordFailedAttempt: typeof import('../../src/server/rate-limit.ts').recordFailedAttempt;
@@ -71,13 +75,14 @@ before(async () => {
   process.env.SESSION_SECRET = 'integration-test-secret-key-32chars!';
   process.env.ACCESS_PASSCODE = 'integration-passcode';
 
-  const [schema, customers, orders, payments, kitchen, rateLimit, mongodb] = await Promise.all([
+  const [schema, customers, orders, payments, kitchen, rateLimit, reports, mongodb] = await Promise.all([
     import('../../src/server/db/schema.ts'),
     import('../../src/server/services/customers.ts'),
     import('../../src/server/services/orders.ts'),
     import('../../src/server/services/payments.ts'),
     import('../../src/server/services/kitchen.ts'),
     import('../../src/server/rate-limit.ts'),
+    import('../../src/server/services/reports.ts'),
     import('mongodb'),
   ]);
   services = {
@@ -90,6 +95,10 @@ before(async () => {
     listOrdersWithPayments: orders.listOrdersWithPayments,
     recordPayment: payments.recordPayment,
     recordRefund: payments.recordRefund,
+    recordTip: payments.recordTip,
+    correctTip: payments.correctTip,
+    listPaymentsForOrder: payments.listPaymentsForOrder,
+    dailyReport: reports.dailyReport,
     setKitchenUnitState: kitchen.setKitchenUnitState,
     assertNotRateLimited: rateLimit.assertNotRateLimited,
     recordFailedAttempt: rateLimit.recordFailedAttempt,
@@ -375,4 +384,179 @@ test('passcode rate limiting blocks after repeated failures and resets', async (
   await assert.rejects(services.assertNotRateLimited(key), /too many/i);
   await services.resetAttempts(key);
   await services.assertNotRateLimited(key);
+});
+
+
+// ---------------------------------------------------------------------------
+// Tips and payment-method standardization
+// ---------------------------------------------------------------------------
+
+async function orderWithBalance() {
+  const id = await services.createOrder(deviceA, {
+    customerId,
+    creationIdempotencyKey: crypto.randomUUID(),
+    businessDate,
+    fulfillment: 'pickup' as const,
+    locationText: '',
+    unit: '',
+    deliveryInstructions: '',
+    customerNotes: '',
+    items: [
+      {
+        productSku: 'TRAY' as const,
+        proteinOption: 'regular' as const,
+        note: '',
+        allergyFlag: false,
+      },
+    ],
+    feeCents: 0,
+    discountCents: 0,
+  });
+  return id;
+}
+
+test('tips: record independently, never reduce the order balance', async () => {
+  const id = await orderWithBalance();
+  const { ObjectId } = await import('mongodb');
+  const before = await rowFor(id);
+  const balanceBefore = before.balanceCents;
+
+  await services.recordTip(deviceA, {
+    orderId: id,
+    amountCents: 500,
+    method: 'zelle',
+    idempotencyKey: crypto.randomUUID(),
+  });
+  const after = await rowFor(id);
+  assert.equal(after.balanceCents, balanceBefore, 'tip never reduces the outstanding balance');
+  assert.equal(after.paidCents, before.paidCents, 'tip never counts as order payment');
+
+  // order payment and tip may use different methods
+  await services.recordPayment(deviceA, {
+    orderId: id,
+    amountCents: 100,
+    method: 'cash',
+    idempotencyKey: crypto.randomUUID(),
+  });
+  const payments = await services.listPaymentsForOrder(new ObjectId(id));
+  const kinds = payments.map((p) => p.kind).sort();
+  assert.deepEqual(kinds, ['receipt', 'tip']);
+});
+
+test('tips: duplicate submission is idempotent', async () => {
+  const id = await orderWithBalance();
+  const key = crypto.randomUUID();
+  const input = { orderId: id, amountCents: 300, method: 'cash' as const, idempotencyKey: key };
+  const first = await services.recordTip(deviceA, input);
+  const second = await services.recordTip(deviceA, input);
+  assert.equal(first.replayed, false);
+  assert.equal(second.replayed, true);
+  const { ObjectId } = await import('mongodb');
+  const payments = await services.listPaymentsForOrder(new ObjectId(id));
+  assert.equal(payments.filter((p) => p.kind === 'tip').length, 1, 'exactly one tip recorded');
+});
+
+test('tips: correction reverses exactly once and nets to zero', async () => {
+  const id = await orderWithBalance();
+  const { ObjectId } = await import('mongodb');
+  const recorded = await services.recordTip(deviceA, {
+    orderId: id,
+    amountCents: 700,
+    method: 'zelle',
+    idempotencyKey: crypto.randomUUID(),
+  });
+  await services.correctTip(deviceA, {
+    tipId: recorded.payment._id.toString(),
+    reason: 'ghi nhầm số tiền',
+    idempotencyKey: crypto.randomUUID(),
+  });
+  const payments = await services.listPaymentsForOrder(new ObjectId(id));
+  const tipNet = payments.reduce(
+    (sum, p) => sum + (p.kind === 'tip' ? p.cents : p.kind === 'tip_reversal' ? -p.cents : 0),
+    0,
+  );
+  assert.equal(tipNet, 0, 'corrected tip nets to zero');
+
+  // a second correction of the same tip is rejected
+  await assert.rejects(
+    services.correctTip(deviceA, {
+      tipId: recorded.payment._id.toString(),
+      reason: 'lần thứ hai',
+      idempotencyKey: crypto.randomUUID(),
+    }),
+    /already been corrected/,
+  );
+});
+
+test('methods: venmo and other are rejected for new transactions', async () => {
+  const id = await orderWithBalance();
+  await assert.rejects(
+    services.recordPayment(deviceA, {
+      orderId: id,
+      amountCents: 100,
+      method: 'venmo',
+      idempotencyKey: crypto.randomUUID(),
+    }),
+    /invalid|Invalid/,
+  );
+  await assert.rejects(
+    services.recordTip(deviceA, {
+      orderId: id,
+      amountCents: 100,
+      method: 'other',
+      idempotencyKey: crypto.randomUUID(),
+    }),
+    /invalid|Invalid/,
+  );
+  // zelle and cash still work
+  await services.recordPayment(deviceA, {
+    orderId: id,
+    amountCents: 100,
+    method: 'zelle',
+    idempotencyKey: crypto.randomUUID(),
+  });
+});
+
+test('reports: tips counted separately, total funds = receipts + tips', async () => {
+  const id = await orderWithBalance();
+  const { businessDate: toBusinessDate } = await import('../../src/domain/operations.ts');
+  const reportDate = toBusinessDate(new Date().toISOString());
+  const order = await services.getOrder(id);
+  const total = order.items.reduce((sum, item) => sum + item.unitPriceCents, 0);
+  const before = await services.dailyReport(reportDate);
+
+  await services.recordPayment(deviceA, {
+    orderId: id,
+    amountCents: total,
+    method: 'cash',
+    idempotencyKey: crypto.randomUUID(),
+  });
+  await services.recordTip(deviceA, {
+    orderId: id,
+    amountCents: 450,
+    method: 'zelle',
+    idempotencyKey: crypto.randomUUID(),
+  });
+  await services.recordTip(deviceA, {
+    orderId: id,
+    amountCents: 150,
+    method: 'cash',
+    idempotencyKey: crypto.randomUUID(),
+  });
+
+  const report = await services.dailyReport(reportDate);
+  assert.equal(
+    report.totalReceiptsCents - before.totalReceiptsCents,
+    total,
+    'order payment counted as receipt only',
+  );
+  assert.equal(report.totalTipsCents - before.totalTipsCents, 600, 'tips counted separately');
+  assert.equal(
+    report.totalFundsCents,
+    report.totalReceiptsCents + report.totalTipsCents,
+    'total funds = order payments + tips, no double counting',
+  );
+  assert.equal(report.tipsByMethod.zelle - before.tipsByMethod.zelle, 450);
+  assert.equal(report.tipsByMethod.cash - before.tipsByMethod.cash, 150);
+  assert.equal(report.receiptsByMethod.cash - before.receiptsByMethod.cash, total);
 });

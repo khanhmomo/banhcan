@@ -44,6 +44,9 @@ export type Trip = {
 
 export const PRICE: Record<Product, number> = { tray: 6000, individual: 1500 };
 export const PAYMENT_METHODS: readonly PaymentMethod[] = ['cash', 'zelle', 'venmo', 'other'];
+// New transactions are restricted to cash and zelle. Venmo/other remain in
+// the type only so historical records keep rendering unchanged.
+export const ACTIVE_PAYMENT_METHODS: readonly PaymentMethod[] = ['cash', 'zelle'];
 
 export function requireCents(n: number): number {
   if (!Number.isSafeInteger(n) || n < 0) throw new Error('Invalid cents');
@@ -165,7 +168,7 @@ export function recordPayment(order: Order, payment: Payment): Order {
     !payment.id ||
     requireCents(payment.amount) === 0 ||
     payment.amount > balance(order) ||
-    !PAYMENT_METHODS.includes(payment.method) ||
+    !ACTIVE_PAYMENT_METHODS.includes(payment.method) ||
     !requireInstant(payment.at)
   ) {
     throw new Error('Invalid payment');

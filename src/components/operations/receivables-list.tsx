@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 import { formatCents } from '@/lib/money';
 import { formatBusinessDate, METHOD_LABELS } from '@/lib/labels';
 import { vi } from '@/lib/vi';
-import { recordPaymentAction } from '@/server/actions/operations';
+import { recordPaymentAction, recordTipAction } from '@/server/actions/operations';
 
 export type ReceivableRow = {
   orderId: string;
@@ -23,7 +23,7 @@ export type ReceivableRow = {
   delivered: boolean;
 };
 
-const METHODS = ['cash', 'zelle', 'venmo', 'other'] as const;
+const METHODS = ['cash', 'zelle'] as const;
 
 export function ReceivablesList({ rows }: { rows: ReceivableRow[] }) {
   const router = useRouter();
@@ -34,12 +34,23 @@ export function ReceivablesList({ rows }: { rows: ReceivableRow[] }) {
   const [error, setError] = useState<Record<string, string>>({});
   const totalCents = rows.reduce((sum, row) => sum + row.balanceCents, 0);
 
+  const [tipAmount, setTipAmount] = useState('');
+  const [tipMethod, setTipMethod] = useState<(typeof METHODS)[number] | null>(null);
+
   function openConfirm(row: ReceivableRow) {
     setOpenId(row.orderId);
     setMethod('cash');
+    setTipAmount('');
+    setTipMethod(null);
     // One idempotency key per confirmation attempt — repeated presses replay
     // the same logical payment rather than double-charging the customer.
     setKey(crypto.randomUUID());
+  }
+
+  function parseCents(value: string) {
+    const parsed = Number.parseFloat(value);
+    if (!Number.isFinite(parsed) || parsed <= 0) return 0;
+    return Math.round(parsed * 100);
   }
 
   function confirmPayment(row: ReceivableRow) {
@@ -53,6 +64,22 @@ export function ReceivablesList({ rows }: { rows: ReceivableRow[] }) {
       if (!result.ok) {
         setError((prev) => ({ ...prev, [row.orderId]: result.error }));
         return;
+      }
+      // Optional tip recorded as its own independent event — never part of
+      // the order balance. Idempotency key derives from the payment attempt
+      // so retries cannot duplicate it.
+      const tipCents = parseCents(tipAmount);
+      if (tipCents > 0) {
+        const tipResult = await recordTipAction({
+          orderId: row.orderId,
+          amountCents: tipCents,
+          method: tipMethod ?? method,
+          idempotencyKey: `${key}-tip`,
+        });
+        if (!tipResult.ok) {
+          setError((prev) => ({ ...prev, [row.orderId]: tipResult.error }));
+          return;
+        }
       }
       setOpenId(null);
       router.refresh();
@@ -117,6 +144,39 @@ export function ReceivablesList({ rows }: { rows: ReceivableRow[] }) {
                       {METHOD_LABELS[candidate]}
                     </button>
                   ))}
+                </div>
+                <div className="mt-1.5 flex items-center gap-1.5">
+                  <label className="shrink-0 text-xs font-medium text-muted-foreground" htmlFor={`tip-${row.orderId}`}>
+                    Tip ($)
+                  </label>
+                  <input
+                    id={`tip-${row.orderId}`}
+                    type="text"
+                    inputMode="decimal"
+                    value={tipAmount}
+                    onChange={(event) => setTipAmount(event.target.value)}
+                    placeholder="0"
+                    className="h-9 w-20 rounded-md border border-input bg-card px-2 text-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  />
+                  {parseCents(tipAmount) > 0 ? (
+                    <span className="flex flex-1 gap-1">
+                      {METHODS.map((candidate) => (
+                        <button
+                          key={candidate}
+                          type="button"
+                          onClick={() => setTipMethod(candidate)}
+                          className={cn(
+                            'h-9 flex-1 rounded-md border text-[11px] font-medium',
+                            (tipMethod ?? method) === candidate
+                              ? 'border-amber-500 bg-amber-500 text-white'
+                              : 'border-border bg-card',
+                          )}
+                        >
+                          {METHOD_LABELS[candidate]}
+                        </button>
+                      ))}
+                    </span>
+                  ) : null}
                 </div>
                 <div className="mt-1.5 flex gap-1.5">
                   <button

@@ -40,7 +40,12 @@ export type ProteinOption = 'regular' | 'beef_only' | 'no_shrimp' | 'custom';
 export type KitchenState = 'pending' | 'prepared' | 'packed';
 export type Fulfillment = 'delivery' | 'pickup';
 export type OrderState = 'open' | 'assigned' | 'delivered' | 'picked_up' | 'canceled';
+// Only cash and zelle are accepted for new transactions. venmo/other remain
+// in the type solely because historical records use them — they must keep
+// rendering correctly forever without conversion or deletion.
 export type PaymentMethod = 'cash' | 'zelle' | 'venmo' | 'other';
+/** Methods accepted for any new payment, refund, or tip. */
+export type ActivePaymentMethod = 'cash' | 'zelle';
 
 export type OrderItemDocument = {
   itemId: string;
@@ -157,7 +162,11 @@ export type PaymentEventDocument = {
   idempotencyKey: string;
   orderId: ObjectId;
   tripId?: ObjectId;
-  kind: 'receipt' | 'refund';
+  /** Tips are payment events with their own kinds so they never touch order
+   * balance arithmetic: receipt/refund are the only kinds that count toward
+   * what a customer owes. tip_reversal corrects an incorrectly recorded tip
+   * (references reversesId) — append-only, nothing is ever edited in place. */
+  kind: 'receipt' | 'refund' | 'tip' | 'tip_reversal';
   cents: number;
   method: PaymentMethod;
   receivedAt: Date;

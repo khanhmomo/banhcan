@@ -78,7 +78,7 @@ export const orderInputSchema = z
     deposit: z
       .object({
         amountCents: positiveCentsSchema,
-        method: z.enum(['cash', 'zelle', 'venmo', 'other']),
+        method: z.enum(['cash', 'zelle']),
         receivedAt: z.string().datetime().optional(),
         idempotencyKey: z.string().trim().min(8).max(120),
         note: z.string().trim().max(300).optional(),
@@ -120,16 +120,30 @@ export const updateOrderInputSchema = orderInputSchema.extend({
 export const paymentInputSchema = z.object({
   orderId: objectIdSchema,
   amountCents: positiveCentsSchema,
-  method: z.enum(['cash', 'zelle', 'venmo', 'other']),
+  method: z.enum(['cash', 'zelle']),
   receivedAt: z.string().datetime().optional(),
   idempotencyKey: z.string().trim().min(8).max(120),
   note: z.string().trim().max(300).optional(),
 });
 
+export const tipInputSchema = z.object({
+  orderId: objectIdSchema,
+  amountCents: positiveCentsSchema,
+  method: z.enum(['cash', 'zelle']),
+  idempotencyKey: z.string().trim().min(8).max(120),
+  note: z.string().trim().max(300).optional(),
+});
+
+export const correctTipInputSchema = z.object({
+  tipId: objectIdSchema,
+  reason: z.string().trim().min(3).max(300),
+  idempotencyKey: z.string().trim().min(8).max(120),
+});
+
 export const refundInputSchema = z.object({
   orderId: objectIdSchema,
   amountCents: positiveCentsSchema,
-  method: z.enum(['cash', 'zelle', 'venmo', 'other']),
+  method: z.enum(['cash', 'zelle']),
   idempotencyKey: z.string().trim().min(8).max(120),
   reason: z.string().trim().min(3).max(300),
   reversesId: objectIdSchema,

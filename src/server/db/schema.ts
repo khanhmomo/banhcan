@@ -200,7 +200,7 @@ export const collectionValidators: Record<string, Validator> = {
         idempotencyKey: { bsonType: 'string' },
         orderId: { bsonType: 'objectId' },
         tripId: { bsonType: 'objectId' },
-        kind: { enum: ['receipt', 'refund'] },
+        kind: { enum: ['receipt', 'refund', 'tip', 'tip_reversal'] },
         cents: { bsonType: 'int', minimum: 1 },
         method: { enum: ['cash', 'zelle', 'venmo', 'other'] },
         receivedAt: { bsonType: 'date' },

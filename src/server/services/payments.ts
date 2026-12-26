@@ -7,7 +7,7 @@ import { getDb, getMongoClientPromise } from '@/server/db/mongo';
 import type { OrderDocument, PaymentEventDocument } from '@/server/db/types';
 import { writeAudit } from '@/server/services/audit';
 import { conflict, notFound } from '@/server/services/errors';
-import { paymentInputSchema, refundInputSchema } from '@/server/services/validation';
+import { correctTipInputSchema, paymentInputSchema, refundInputSchema, tipInputSchema } from '@/server/services/validation';
 
 export function orderTotalCents(
   order: Pick<OrderDocument, 'items' | 'feeCents' | 'discountCents'>,
@@ -20,10 +20,11 @@ export function orderTotalCents(
 }
 
 export function netPaymentCents(events: Pick<PaymentEventDocument, 'kind' | 'cents'>[]) {
-  return events.reduce(
-    (sum, event) => sum + (event.kind === 'receipt' ? event.cents : -event.cents),
-    0,
-  );
+  return events.reduce((sum, event) => {
+    if (event.kind === 'receipt') return sum + event.cents;
+    if (event.kind === 'refund') return sum - event.cents;
+    return sum;
+  }, 0);
 }
 
 async function paymentEvents(db: Db) {
@@ -51,7 +52,7 @@ function samePaymentOperation(
   existing: PaymentEventDocument,
   input: {
     orderId: ObjectId;
-    kind: 'receipt' | 'refund';
+    kind: 'receipt' | 'refund' | 'tip' | 'tip_reversal';
     cents: number;
     method: string;
     receivedAt: Date;
@@ -76,7 +77,7 @@ export async function insertPaymentWithLedgerLock({
   actor: Session;
   input: {
     orderId: ObjectId;
-    kind: 'receipt' | 'refund';
+    kind: 'receipt' | 'refund' | 'tip' | 'tip_reversal';
     cents: number;
     method: PaymentEventDocument['method'];
     receivedAt: Date;
@@ -103,8 +104,25 @@ export async function insertPaymentWithLedgerLock({
 
   const netCollected = await netPaymentsInTransaction(db, input.orderId, session);
   const total = orderTotalCents(order);
+  // Tips never interact with the order balance: a tip is money on top of the
+  // order, never a payment toward what is owed.
   if (input.kind === 'receipt' && input.cents > total - netCollected) {
     throw conflict('Payment would exceed the outstanding order balance');
+  }
+  if (input.kind === 'tip_reversal') {
+    if (!input.reversesId) throw conflict('A tip correction must reference the original tip');
+    const originalTip = await events.findOne({ _id: input.reversesId }, { session });
+    if (!originalTip || originalTip.kind !== 'tip' || !originalTip.orderId.equals(input.orderId)) {
+      throw conflict('Original tip not found for this order');
+    }
+    if (input.cents !== originalTip.cents) {
+      throw conflict('A tip correction must reverse the exact original amount');
+    }
+    const priorReversal = await events.findOne(
+      { reversesId: input.reversesId, kind: 'tip_reversal' },
+      { session },
+    );
+    if (priorReversal) throw conflict('This tip has already been corrected');
   }
   if (input.kind === 'refund') {
     if (input.cents > netCollected) {
@@ -159,7 +177,14 @@ export async function insertPaymentWithLedgerLock({
     db,
     actor,
     {
-      action: input.kind === 'receipt' ? 'payment.record' : 'payment.refund',
+      action:
+        input.kind === 'receipt'
+          ? 'payment.record'
+          : input.kind === 'refund'
+            ? 'payment.refund'
+            : input.kind === 'tip'
+              ? 'tip.record'
+              : 'tip.correct',
       entityType: 'paymentEvent',
       entityId: inserted.insertedId.toString(),
       changedFields: ['kind', 'cents', 'method', 'receivedAt'],
@@ -173,7 +198,7 @@ async function runPaymentTransaction(
   actor: Session,
   input: {
     orderId: ObjectId;
-    kind: 'receipt' | 'refund';
+    kind: 'receipt' | 'refund' | 'tip' | 'tip_reversal';
     cents: number;
     method: PaymentEventDocument['method'];
     receivedAt: Date;
@@ -270,6 +295,53 @@ export async function recordRefund(actor: Session, rawInput: unknown) {
     reason: input.reason,
     reversesId,
   });
+}
+
+export async function recordTip(actor: Session, rawInput: unknown) {
+  const input = tipInputSchema.parse(rawInput);
+  return runPaymentTransaction(actor, {
+    orderId: new ObjectId(input.orderId),
+    kind: 'tip',
+    cents: input.amountCents,
+    method: input.method,
+    receivedAt: new Date(),
+    idempotencyKey: input.idempotencyKey,
+    note: input.note,
+  });
+}
+
+/**
+ * Correct an incorrectly recorded tip: append a reversal event referencing
+ * the original. The ledger stays append-only — nothing is edited or deleted,
+ * and the corrected tip can simply be re-recorded with the right amount.
+ */
+export async function correctTip(actor: Session, rawInput: unknown) {
+  const input = correctTipInputSchema.parse(rawInput);
+  const tipId = new ObjectId(input.tipId);
+  const db = await getDb();
+  const original = await db
+    .collection<PaymentEventDocument>('paymentEvents')
+    .findOne({ _id: tipId });
+  if (!original || original.kind !== 'tip') throw notFound('Original tip not found');
+  return runPaymentTransaction(actor, {
+    orderId: original.orderId,
+    kind: 'tip_reversal',
+    cents: original.cents,
+    method: original.method,
+    receivedAt: new Date(),
+    idempotencyKey: input.idempotencyKey,
+    reason: input.reason,
+    reversesId: tipId,
+  });
+}
+
+/** Net tips for a set of payment events — reversals cancel their original. */
+export function netTipCents(events: Pick<PaymentEventDocument, 'kind' | 'cents'>[]) {
+  return events.reduce(
+    (sum, event) =>
+      sum + (event.kind === 'tip' ? event.cents : event.kind === 'tip_reversal' ? -event.cents : 0),
+    0,
+  );
 }
 
 export async function listPaymentsForOrders(orderIds: ObjectId[]) {

@@ -50,7 +50,7 @@ export default async function ReportsPage({
     <div>
       <PageHeader title={vi.reports.title} actions={<DateNav />} />
       {/* Primary financial figures — explicit definitions and scopes */}
-      <div className="mb-4 grid grid-cols-1 divide-y divide-border overflow-hidden rounded-lg border border-border bg-card sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+      <div className="mb-4 grid grid-cols-1 divide-y divide-border overflow-hidden rounded-lg border border-border bg-card sm:grid-cols-2 lg:grid-cols-5 sm:divide-x sm:divide-y-0">
         <div className="px-4 py-3.5">
           <p className="text-xs text-muted-foreground">
             {vi.reports.bookedSales} · {vi.reports.bookedScope} {formatBusinessDate(date)}
@@ -95,6 +95,29 @@ export default async function ReportsPage({
           </p>
           <p className="mt-0.5 text-xs text-muted-foreground">{vi.reports.outstandingListNote}</p>
         </div>
+        <div className="px-4 py-3.5">
+          <p className="text-xs text-muted-foreground">Tiền tip · {formatBusinessDate(date)}</p>
+          <p
+            className={
+              report.totalTipsCents
+                ? 'mt-1 text-2xl font-semibold tracking-tight text-amber-700 tabular-nums'
+                : 'mt-1 text-2xl font-semibold tracking-tight tabular-nums'
+            }
+          >
+            {formatCents(report.totalTipsCents)}
+          </p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            TM {formatCents(report.tipsByMethod.cash ?? 0)} · Zelle{' '}
+            {formatCents(report.tipsByMethod.zelle ?? 0)}
+          </p>
+        </div>
+        <div className="px-4 py-3.5">
+          <p className="text-xs text-muted-foreground">Tổng tiền thực nhận · {formatBusinessDate(date)}</p>
+          <p className="mt-1 text-2xl font-semibold tracking-tight text-primary tabular-nums">
+            {formatCents(report.totalFundsCents)}
+          </p>
+          <p className="mt-0.5 text-xs text-muted-foreground">tiền hàng đã thu + tip</p>
+        </div>
       </div>
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2 lg:items-start">
@@ -133,29 +156,48 @@ export default async function ReportsPage({
             <thead>
               <tr className="border-b border-border text-xs text-muted-foreground">
                 <th className="px-2 py-2 text-left font-medium sm:px-4">{vi.reports.method}</th>
-                <th className="px-2 py-2 text-right font-medium sm:px-4">{vi.reports.received}</th>
+                <th className="px-2 py-2 text-right font-medium sm:px-4">Tiền hàng</th>
+                <th className="px-2 py-2 text-right font-medium sm:px-4">Tip</th>
                 <th className="px-2 py-2 text-right font-medium sm:px-4">{vi.reports.refunded}</th>
-                <th className="px-2 py-2 text-right font-medium sm:px-4">{vi.reports.net}</th>
+                <th className="px-2 py-2 text-right font-medium sm:px-4">Tổng nhận</th>
               </tr>
             </thead>
             <tbody>
-              {Object.entries(report.receiptsByMethod).map(([method, cents]) => {
-                const refunded = report.refundsByMethod[method] ?? 0;
-                return (
-                  <tr key={method} className="border-b border-border/60 last:border-0">
-                    <td className="px-2 py-2 font-medium sm:px-4">{METHOD_LABELS[method]}</td>
-                    <td className="px-2 py-2 text-right tabular-nums sm:px-4">
-                      {formatCents(cents)}
-                    </td>
-                    <td className="px-2 py-2 text-right text-muted-foreground tabular-nums sm:px-4">
-                      {refunded ? `−${formatCents(refunded)}` : '—'}
-                    </td>
-                    <td className="px-2 py-2 text-right font-medium tabular-nums sm:px-4">
-                      {formatCents(cents - refunded)}
-                    </td>
-                  </tr>
-                );
-              })}
+              {(
+                [
+                  'cash',
+                  'zelle',
+                  ...(Object.keys(report.receiptsByMethod).filter(
+                    (method) =>
+                      !['cash', 'zelle'].includes(method) &&
+                      ((report.receiptsByMethod[method] ?? 0) !== 0 ||
+                        (report.tipsByMethod[method] ?? 0) !== 0 ||
+                        (report.refundsByMethod[method] ?? 0) !== 0),
+                  ) as Array<'cash' | 'zelle' | 'venmo' | 'other'>),
+                ] as Array<'cash' | 'zelle' | 'venmo' | 'other'>
+              )
+                .map((method) => {
+                  const cents = report.receiptsByMethod[method] ?? 0;
+                  const tips = report.tipsByMethod[method] ?? 0;
+                  const refunded = report.refundsByMethod[method] ?? 0;
+                  return (
+                    <tr key={method} className="border-b border-border/60 last:border-0">
+                      <td className="px-2 py-2 font-medium sm:px-4">{METHOD_LABELS[method]}</td>
+                      <td className="px-2 py-2 text-right tabular-nums sm:px-4">
+                        {formatCents(cents)}
+                      </td>
+                      <td className="px-2 py-2 text-right tabular-nums text-amber-700 sm:px-4">
+                        {tips ? formatCents(tips) : '—'}
+                      </td>
+                      <td className="px-2 py-2 text-right text-muted-foreground tabular-nums sm:px-4">
+                        {refunded ? `−${formatCents(refunded)}` : '—'}
+                      </td>
+                      <td className="px-2 py-2 text-right font-medium tabular-nums sm:px-4">
+                        {formatCents(cents + tips - refunded)}
+                      </td>
+                    </tr>
+                  );
+                })}
             </tbody>
           </table>
         </section>
@@ -209,8 +251,14 @@ export default async function ReportsPage({
                 >
                   <div className="min-w-0">
                     <span className="font-medium">
-                      {event.kind === 'refund' ? vi.reports.refund : vi.reports.receipt} ·{' '}
-                      {METHOD_LABELS[event.method]}
+                      {event.kind === 'refund'
+                        ? vi.reports.refund
+                        : event.kind === 'tip'
+                          ? 'Tip'
+                          : event.kind === 'tip_reversal'
+                            ? 'Sửa tip'
+                            : vi.reports.receipt}{' '}
+                      · {METHOD_LABELS[event.method]}
                     </span>
                     <span className="ml-2 text-xs text-muted-foreground tabular-nums">
                       {formatDateTime(event.receivedAt.toISOString())}
@@ -223,12 +271,14 @@ export default async function ReportsPage({
                   </div>
                   <span
                     className={
-                      event.kind === 'refund'
+                      event.kind === 'refund' || event.kind === 'tip_reversal'
                         ? 'shrink-0 font-medium text-warning tabular-nums'
-                        : 'shrink-0 font-medium tabular-nums'
+                        : event.kind === 'tip'
+                          ? 'shrink-0 font-medium text-amber-700 tabular-nums'
+                          : 'shrink-0 font-medium tabular-nums'
                     }
                   >
-                    {event.kind === 'refund' ? '−' : ''}
+                    {event.kind === 'refund' || event.kind === 'tip_reversal' ? '−' : ''}
                     {formatCents(event.cents)}
                   </span>
                 </li>

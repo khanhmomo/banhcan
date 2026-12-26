@@ -169,7 +169,7 @@ export function orderDto(order: OrderDocument): OrderDto {
 
 export type PaymentDto = {
   id: string;
-  kind: 'receipt' | 'refund';
+  kind: 'receipt' | 'refund' | 'tip' | 'tip_reversal';
   cents: number;
   method: 'cash' | 'zelle' | 'venmo' | 'other';
   receivedAt: string;

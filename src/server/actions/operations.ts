@@ -28,7 +28,7 @@ import {
   unarchiveLocation,
   updateLocation,
 } from '@/server/services/locations';
-import { recordPayment, recordRefund } from '@/server/services/payments';
+import { correctTip, recordPayment, recordRefund, recordTip } from '@/server/services/payments';
 import {
   completeStopOrder,
   deferStopOrders,
@@ -198,6 +198,28 @@ export async function recordRefundAction(input: unknown): Promise<ActionResult> 
     const result = await recordRefund(actor, input);
     refresh();
     return { ok: true, id: result.payment._id.toString() };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function recordTipAction(input: unknown): Promise<ActionResult> {
+  try {
+    const actor = await requireSession();
+    const result = await recordTip(actor, input);
+    refresh();
+    return { ok: true, id: result.payment._id.toString() };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function correctTipAction(input: unknown): Promise<ActionResult> {
+  try {
+    const actor = await requireSession();
+    await correctTip(actor, input);
+    refresh();
+    return { ok: true };
   } catch (error) {
     return toErrorResult(error);
   }

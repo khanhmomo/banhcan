@@ -191,7 +191,7 @@ type OrderSpec = {
   feeCents?: number;
   discountCents?: number;
   paidRatio?: number;
-  payMethod?: 'cash' | 'zelle' | 'venmo' | 'other';
+  payMethod?: 'cash' | 'zelle';
   preparedCount?: number;
   packedCount?: number;
   instructions?: string;
@@ -228,7 +228,7 @@ const specs: OrderSpec[] = [
     windowStart: '10:30',
     windowEnd: '11:00',
     paidRatio: 0.5,
-    payMethod: 'venmo',
+    payMethod: 'zelle',
     preparedCount: 2,
     packedCount: 1,
     instructions: 'Gate code 4471, leave on porch table',
@@ -276,7 +276,7 @@ const specs: OrderSpec[] = [
     windowStart: '12:00',
     windowEnd: '12:30',
     paidRatio: 1,
-    payMethod: 'venmo',
+    payMethod: 'cash',
     packedCount: 2,
   },
   {
@@ -328,7 +328,7 @@ const specs: OrderSpec[] = [
     windowStart: '14:00',
     windowEnd: '14:30',
     paidRatio: 0.5,
-    payMethod: 'venmo',
+    payMethod: 'zelle',
     discountCents: 500,
   },
   {
@@ -372,7 +372,7 @@ const specs: OrderSpec[] = [
     windowStart: '15:30',
     windowEnd: '16:00',
     paidRatio: 0.5,
-    payMethod: 'venmo',
+    payMethod: 'cash',
   },
   {
     customer: 4,
@@ -399,7 +399,7 @@ const specs: OrderSpec[] = [
     windowStart: '17:30',
     windowEnd: '18:00',
     paidRatio: 1,
-    payMethod: 'venmo',
+    payMethod: 'zelle',
   },
   { customer: 6, items: [tray(), tray()], windowStart: '18:00', windowEnd: '18:30', paidRatio: 0 },
   {
@@ -424,7 +424,7 @@ const specs: OrderSpec[] = [
     customer: 2,
     items: [tray(), portion()],
     paidRatio: 1,
-    payMethod: 'venmo',
+    payMethod: 'cash',
     packedCount: 2,
     dayOffset: -2,
   },
@@ -449,7 +449,7 @@ const specs: OrderSpec[] = [
     customer: 7,
     items: [portion(), portion()],
     paidRatio: 1,
-    payMethod: 'venmo',
+    payMethod: 'zelle',
     packedCount: 2,
     dayOffset: -6,
   },

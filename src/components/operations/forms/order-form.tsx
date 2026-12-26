@@ -68,7 +68,7 @@ type PersistedState = {
   discount: string;
   depositEnabled: boolean;
   depositAmount: string;
-  depositMethod: 'cash' | 'zelle' | 'venmo' | 'other';
+  depositMethod: 'cash' | 'zelle';
   detailsOpen: boolean;
   orderVersion?: number;
 };
@@ -177,7 +177,7 @@ export function OrderForm({
 
   const [depositEnabled, setDepositEnabled] = useState(persisted?.depositEnabled ?? false);
   const [depositAmount, setDepositAmount] = useState(persisted?.depositAmount ?? '');
-  const [depositMethod, setDepositMethod] = useState<'cash' | 'zelle' | 'venmo' | 'other'>(
+  const [depositMethod, setDepositMethod] = useState<'cash' | 'zelle'>(
     persisted?.depositMethod ?? 'cash',
   );
   const [detailsOpen, setDetailsOpen] = useState(
@@ -977,7 +977,7 @@ export function OrderForm({
                       />
                     </div>
                     <div className="flex rounded-md border border-input p-0.5">
-                      {(['cash', 'zelle', 'venmo', 'other'] as const).map((method) => (
+                      {(['cash', 'zelle'] as const).map((method) => (
                         <button
                           key={method}
                           type="button"

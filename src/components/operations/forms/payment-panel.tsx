@@ -6,7 +6,7 @@ import { TriangleAlert } from 'lucide-react';
 
 import { formatCents } from '@/lib/money';
 import { formatDateTime, METHOD_LABELS } from '@/lib/labels';
-import { recordPaymentAction, recordRefundAction } from '@/server/actions/operations';
+import { correctTipAction, recordPaymentAction, recordRefundAction, recordTipAction } from '@/server/actions/operations';
 import type { PaymentDto } from '@/server/dto';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -17,11 +17,12 @@ import { clearUnsavedWork, registerUnsavedWork } from '@/lib/unsaved-work';
 const selectClass =
   'h-9 w-full rounded-md border border-input bg-card px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25';
 
-const METHODS = ['cash', 'zelle', 'venmo', 'other'] as const;
+const METHODS = ['cash', 'zelle'] as const;
 
 type RefundTarget = {
   receiptId: string;
-  method: (typeof METHODS)[number];
+  /** Original receipt method — may be a legacy method no longer offered. */
+  method: 'cash' | 'zelle' | 'venmo' | 'other';
   refundableCents: number;
 };
 
@@ -79,7 +80,9 @@ export function PaymentPanel({
     const refundable = receipt.cents - (refundedAgainst.get(receipt.id) ?? 0);
     setRefundTarget({ receiptId: receipt.id, method: receipt.method, refundableCents: refundable });
     setRefundAmount((refundable / 100).toFixed(2));
-    setRefundMethod(receipt.method);
+    // Historical venmo/other receipts still refund — but the refund itself is
+    // a new transaction, so only currently supported methods are offered.
+    setRefundMethod(receipt.method === 'cash' || receipt.method === 'zelle' ? receipt.method : 'cash');
     setRefundReason('');
     setError('');
   }
@@ -137,6 +140,66 @@ export function PaymentPanel({
     });
   }
 
+  // Tips recorded on this order that were later corrected — hides the
+  // correction button so a tip can only be reversed once.
+  const reversedTips = new Map<string, boolean>();
+  for (const payment of payments) {
+    if (payment.kind === 'tip_reversal' && payment.reversesId) {
+      reversedTips.set(payment.reversesId, true);
+    }
+  }
+  const netTipsCents = payments.reduce(
+    (sum, payment) =>
+      sum +
+      (payment.kind === 'tip' ? payment.cents : payment.kind === 'tip_reversal' ? -payment.cents : 0),
+    0,
+  );
+
+  const [tipAmount, setTipAmount] = useState('');
+  const [tipMethod, setTipMethod] = useState<(typeof METHODS)[number]>('cash');
+  const tipKey = useRef(crypto.randomUUID());
+
+  function correctTip(payment: PaymentDto) {
+    const reason = window.prompt('Lý do sửa tip (ghi lại tip mới sau khi đảo):');
+    if (!reason || reason.trim().length < 3) return;
+    startTransition(async () => {
+      const result = await correctTipAction({
+        tipId: payment.id,
+        reason: reason.trim(),
+        idempotencyKey: crypto.randomUUID(),
+      });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      router.refresh();
+    });
+  }
+
+  function submitTip() {
+    setError('');
+    const cents = parseCents(tipAmount);
+    if (!cents) {
+      setError('Vui lòng nhập số tiền tip.');
+      return;
+    }
+    startTransition(async () => {
+      const result = await recordTipAction({
+        orderId,
+        amountCents: cents,
+        method: tipMethod,
+        idempotencyKey: tipKey.current,
+      });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      tipKey.current = crypto.randomUUID();
+      setTipAmount('');
+      router.refresh();
+    });
+  }
+
   const statusLabel =
     balance === 0
       ? { text: vi.orderDetail.paidInFull, className: 'text-success' }
@@ -157,7 +220,7 @@ export function PaymentPanel({
         <span className={cn('text-xs font-medium', statusLabel.className)}>{statusLabel.text}</span>
       </header>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 px-4 py-3">
-        <dl className="grid grid-cols-3 gap-2 text-sm">
+        <dl className={cn('grid gap-2 text-sm', netTipsCents ? 'grid-cols-4' : 'grid-cols-3')}>
           <div>
             <dt className="text-xs text-muted-foreground">{vi.orderDetail.totalLabel}</dt>
             <dd className="font-semibold tabular-nums">{formatCents(totalCents)}</dd>
@@ -177,6 +240,14 @@ export function PaymentPanel({
               {formatCents(balance)}
             </dd>
           </div>
+          {netTipsCents ? (
+            <div>
+              <dt className="text-xs text-muted-foreground">Tip</dt>
+              <dd className="font-semibold tabular-nums text-amber-700">
+                {formatCents(netTipsCents)}
+              </dd>
+            </div>
+          ) : null}
         </dl>
 
         {payments.length ? (
@@ -195,7 +266,11 @@ export function PaymentPanel({
                     <p className="font-medium">
                       {payment.kind === 'refund'
                         ? `${vi.orderDetail.refund} qua ${METHOD_LABELS[payment.method]}`
-                        : METHOD_LABELS[payment.method]}
+                        : payment.kind === 'tip'
+                          ? `Tip qua ${METHOD_LABELS[payment.method]}`
+                          : payment.kind === 'tip_reversal'
+                            ? `Sửa tip qua ${METHOD_LABELS[payment.method]}`
+                            : METHOD_LABELS[payment.method]}
                       <span className="ml-2 text-xs font-normal text-muted-foreground tabular-nums">
                         {formatDateTime(payment.receivedAt)}
                       </span>
@@ -217,13 +292,22 @@ export function PaymentPanel({
                         {vi.orderDetail.refund}
                       </button>
                     ) : null}
+                    {payment.kind === 'tip' && !reversedTips.has(payment.id) && !disabled ? (
+                      <button
+                        type="button"
+                        className="rounded-md px-2 py-1 text-xs font-medium text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                        onClick={() => correctTip(payment)}
+                      >
+                        Sửa tip
+                      </button>
+                    ) : null}
                     <span
                       className={cn(
                         'font-semibold tabular-nums',
                         payment.kind === 'refund' ? 'text-warning' : 'text-foreground',
                       )}
                     >
-                      {payment.kind === 'refund' ? '−' : ''}
+                      {payment.kind === 'refund' || payment.kind === 'tip_reversal' ? '−' : ''}
                       {formatCents(payment.cents)}
                     </span>
                   </div>
@@ -342,6 +426,55 @@ export function PaymentPanel({
               onClick={submitReceipt}
             >
               {pending ? vi.common.saving : vi.orderDetail.recordPayment}
+            </Button>
+          </div>
+        ) : null}
+
+        {!disabled ? (
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-md border border-amber-300/60 bg-amber-50/60 p-3">
+            <p className="text-xs font-medium text-amber-900">
+              Tip — tiền tip không tính vào tiền hàng
+            </p>
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs text-muted-foreground">
+                  $
+                </span>
+                <Input
+                  value={tipAmount}
+                  onChange={(event) => setTipAmount(event.target.value)}
+                  aria-label="Tip"
+                  inputMode="decimal"
+                  placeholder="0.00"
+                  className="h-10 pl-6 tabular-nums"
+                />
+              </div>
+              <div className="flex flex-1 rounded-md border border-input bg-card p-0.5">
+                {METHODS.map((next) => (
+                  <button
+                    key={next}
+                    type="button"
+                    onClick={() => setTipMethod(next)}
+                    className={cn(
+                      'h-9 flex-1 rounded text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      tipMethod === next
+                        ? 'bg-secondary text-foreground'
+                        : 'text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    {vi.methods[next]}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-10 w-full"
+              disabled={pending}
+              onClick={submitTip}
+            >
+              Ghi tip
             </Button>
           </div>
         ) : null}

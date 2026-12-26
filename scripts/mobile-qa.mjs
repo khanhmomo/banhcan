@@ -443,10 +443,6 @@ try {
     });
     await page.waitForTimeout(500);
     const keyboardCheck = await page.evaluate(() => {
-      const visible = (el) => {
-        const r = el?.getBoundingClientRect();
-        return Boolean(r && r.height > 0 && r.bottom <= window.innerHeight + 1);
-      };
       const confirm = [...document.querySelectorAll('button')].find((el) =>
         el.textContent?.includes('Hoàn thành'),
       );

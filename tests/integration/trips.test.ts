@@ -676,3 +676,74 @@ test('trip payment listing covers payments recorded during the trip', async () =
   await endActiveTrip();
   await services.deleteOrders(driver, [id]);
 });
+
+
+test('completion with tip: recorded atomically, method independent, never duplicated', async () => {
+  const id = await services.createOrder(driver, orderInput());
+  await makeReady(id, LOC_A);
+  const { tripId } = await startFor([id]);
+  const trip = await services.getActiveTrip();
+  const stopId = trip!.stops[0]!.stopId;
+  const key = crypto.randomUUID();
+
+  // order payment in cash, tip in zelle — methods may differ
+  await services.completeStopOrder(driver, {
+    tripId,
+    stopId,
+    orderId: id,
+    outcome: 'delivered_paid',
+    paymentMethod: 'cash',
+    tipCents: 500,
+    tipMethod: 'zelle',
+    expectedVersion: trip!.version,
+    idempotencyKey: key,
+  });
+  const payments = await services.listPaymentsForOrder(new services.ObjectId(id));
+  const receipt = payments.find((p) => p.kind === 'receipt')!;
+  const tip = payments.find((p) => p.kind === 'tip')!;
+  assert.equal(receipt.method, 'cash');
+  assert.equal(tip.method, 'zelle');
+  assert.equal(tip.cents, 500);
+  assert.equal(tip.tripId?.toString(), tripId, 'tip associated with the trip');
+
+  // replay with the same key: no duplicate payment, no duplicate tip
+  await services.completeStopOrder(driver, {
+    tripId,
+    stopId,
+    orderId: id,
+    outcome: 'delivered_paid',
+    paymentMethod: 'cash',
+    tipCents: 500,
+    tipMethod: 'zelle',
+    expectedVersion: trip!.version,
+    idempotencyKey: key,
+  });
+  const after = await services.listPaymentsForOrder(new services.ObjectId(id));
+  assert.equal(after.filter((p) => p.kind === 'tip').length, 1, 'no duplicate tip');
+  assert.equal(after.filter((p) => p.kind === 'receipt').length, 1, 'no duplicate payment');
+
+  await endActiveTrip();
+  await services.deleteOrders(driver, [id]);
+});
+
+test('completion defaults tip method to payment method; unpaid completion records no tip requirement', async () => {
+  const id = await services.createOrder(driver, orderInput());
+  await makeReady(id, LOC_A);
+  const { tripId } = await startFor([id]);
+  const trip = await services.getActiveTrip();
+  await services.completeStopOrder(driver, {
+    tripId,
+    stopId: trip!.stops[0]!.stopId,
+    orderId: id,
+    outcome: 'delivered_paid',
+    paymentMethod: 'zelle',
+    tipCents: 200,
+    expectedVersion: trip!.version,
+    idempotencyKey: crypto.randomUUID(),
+  });
+  const payments = await services.listPaymentsForOrder(new services.ObjectId(id));
+  const tip = payments.find((p) => p.kind === 'tip')!;
+  assert.equal(tip.method, 'zelle', 'tip method defaults to the order payment method');
+  await endActiveTrip();
+  await services.deleteOrders(driver, [id]);
+});

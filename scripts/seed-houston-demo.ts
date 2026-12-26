@@ -110,7 +110,7 @@ const demo = [
     windowEnd: '14:00',
     instructions: 'Cổng sau, gọi khi tới nơi',
     payRatio: 0,
-    method: 'venmo' as const,
+    method: 'zelle' as const,
   },
   {
     customer: { displayName: 'Bác Sáu (Demo)', phone: '7135559905' },

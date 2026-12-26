@@ -455,7 +455,7 @@ test('trip deletion: hides from history without touching orders or payments', as
     stopId: stop.stopId,
     orderId: targetEntry.orderId.toString(),
     outcome: 'delivered_paid',
-    paymentMethod: 'venmo',
+    paymentMethod: 'zelle',
     expectedVersion: trip!.version,
     idempotencyKey: crypto.randomUUID(),
   });
