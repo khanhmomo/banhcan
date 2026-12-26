@@ -51,7 +51,7 @@ function DateNavInner() {
         aria-label={vi.common.businessDate}
         value={value}
         onChange={(event) => navigate(event.target.value)}
-        className="h-9 w-[9.5rem] text-center"
+        className="h-9 w-28 text-center sm:w-[9.5rem]"
       />
       <Button
         type="button"

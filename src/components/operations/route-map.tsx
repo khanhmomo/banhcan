@@ -177,7 +177,7 @@ export function RouteMap({ proposal }: { proposal: TripProposal }) {
   // Schematic fallback — positional relationships only, no invented geometry.
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-card">
-      <div className="flex items-center gap-2 overflow-x-auto px-4 py-5">
+      <div data-qa-scroller className="flex items-center gap-2 overflow-x-auto px-4 py-5">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-success text-base font-bold text-white">
           ★
         </span>

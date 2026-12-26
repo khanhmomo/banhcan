@@ -68,14 +68,14 @@ export function TripPlanner({
   }
 
   return (
-    <div className="grid gap-2.5">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5">
       {rows.map((row) => {
         const checked = selected.has(row.id);
         return (
           <div
             key={row.id}
             className={cn(
-              'rounded-lg border bg-card px-4 py-3 transition-colors',
+              'min-w-0 rounded-lg border bg-card px-4 py-3 transition-colors',
               checked ? 'border-primary/50' : 'border-border opacity-70',
             )}
           >
@@ -92,7 +92,7 @@ export function TripPlanner({
                   {row.customerName}
                 </span>
                 <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                  {row.orderNumber}
+                  #{row.orderNumber.split('-').pop()}
                 </span>
               </label>
               <div className="flex shrink-0 items-center gap-3 text-xs">
@@ -152,7 +152,7 @@ export function TripPlanner({
       })}
 
       {/* planning summary + action */}
-      <div className="sticky bottom-4 z-10 mt-1 rounded-lg border border-primary/40 bg-card px-4 py-3 shadow-lg md:bottom-4">
+      <div className="sticky bottom-4 z-10 mt-1 min-w-0 rounded-lg border border-primary/40 bg-card px-4 py-3 shadow-lg md:bottom-4">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
           <span className="font-semibold text-foreground">
             {vi.trips.selectedSummary(chosen.length)}

@@ -106,7 +106,7 @@ export function LocationForm({
   const inputClass = 'h-10';
 
   return (
-    <div className="grid max-w-xl gap-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] max-w-xl gap-4">
       <div>
         <label htmlFor="loc-name" className={inputLabel}>
           {vi.locationsPage.displayName}

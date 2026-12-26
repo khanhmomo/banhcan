@@ -72,7 +72,7 @@ export function InstallPanel() {
       <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
         {vi.pwa.installTitle}
       </h2>
-      <div className="grid gap-3 px-4 py-3">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 px-4 py-3">
         <p className="text-sm text-muted-foreground">{vi.pwa.installSubtitle}</p>
         {standalone || justInstalled ? (
           <p className="flex items-center gap-1.5 text-sm font-medium text-success">
@@ -80,7 +80,7 @@ export function InstallPanel() {
             {vi.pwa.installed}
           </p>
         ) : ios ? (
-          <ol className="grid gap-2 text-sm text-foreground">
+          <ol className="grid grid-cols-[minmax(0,1fr)] gap-2 text-sm text-foreground">
             {vi.pwa.iosSteps.map((step, index) => (
               <li key={step} className="flex items-start gap-2.5">
                 <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-secondary text-[11px] font-semibold">

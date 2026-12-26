@@ -30,3 +30,4 @@ test-results/
 
 # local visual QA artifacts (may capture sensitive data in future workflows)
 artifacts/
+.qa-replset-uri

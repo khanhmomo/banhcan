@@ -11,7 +11,7 @@ import type { CustomerDto } from '@/server/dto';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
-const labelClass = 'grid gap-1 text-xs font-medium text-muted-foreground';
+const labelClass = 'grid grid-cols-[minmax(0,1fr)] gap-1 text-xs font-medium text-muted-foreground';
 
 export function CustomerForm({ customer }: { customer?: CustomerDto }) {
   const router = useRouter();
@@ -51,12 +51,12 @@ export function CustomerForm({ customer }: { customer?: CustomerDto }) {
   }
 
   return (
-    <div className="grid max-w-2xl gap-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] max-w-2xl gap-4">
       <section className="rounded-lg border border-border bg-card">
         <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
           {vi.customers.contactSection}
         </h2>
-        <div className="grid gap-3 px-4 py-3 sm:grid-cols-2">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-3 px-4 py-3 sm:grid-cols-2">
           <label className={labelClass}>
             {vi.customers.nameLabel}
             <Input

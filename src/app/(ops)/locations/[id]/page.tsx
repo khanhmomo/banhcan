@@ -83,7 +83,7 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
             {location.archivedAt ? ` · ${vi.locationsPage.archived}` : ''}
           </span>
         </div>
-        <dl className="grid gap-2.5 px-4 py-3 text-sm">
+        <dl className="grid grid-cols-[minmax(0,1fr)] gap-2.5 px-4 py-3 text-sm">
           {rows.map(([label, value]) =>
             value ? (
               <div key={label}>

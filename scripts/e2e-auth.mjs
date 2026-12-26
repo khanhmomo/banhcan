@@ -358,6 +358,9 @@ try {
   await page.waitForURL(/\/orders\/[a-f\d]{24}/, { timeout: 60000 });
   const tripOrderUrl = page.url();
   const tripOrderNumber = (await page.locator('h1').first().innerText()).trim();
+  // the delivery queue and driver mode intentionally render short daily
+  // identifiers (#suffix) — full numbers remain on detail pages and previews
+  const tripOrderShort = `#${tripOrderNumber.split('-').pop()}`;
 
   // pack every portion in the kitchen so the order becomes trip-eligible
   await page.goto(`${BASE}/kitchen`);
@@ -380,7 +383,7 @@ try {
   await page.goto(`${BASE}/delivery`);
   await page.getByText('Chờ giao hàng').first().waitFor({ timeout: 60000 });
   check(
-    await page.getByText(tripOrderNumber).first().isVisible(),
+    await page.getByText(tripOrderShort).first().isVisible(),
     'packed verified order appears in ready-to-deliver queue',
   );
   const planButton = page.getByRole('button', { name: /Lên lộ trình/ }).first();
@@ -453,7 +456,7 @@ try {
   await page.goto(`${BASE}/delivery`);
   await page.waitForTimeout(1500);
   check(
-    await page.getByText(tripOrderNumber).first().isVisible(),
+    await page.getByText(tripOrderShort).first().isVisible(),
     'released order returns to the delivery queue after cancellation',
   );
 

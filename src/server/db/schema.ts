@@ -408,6 +408,59 @@ export async function migrateDatabase(db: Db) {
     .collection('trips')
     .updateMany({ isTest: { $exists: true } }, { $unset: { isTest: '' } });
 
+  // Data migration: localize legacy English product names. The product catalog
+  // is seeded in Vietnamese, but early databases stored English names — and
+  // order items snapshot the product name at creation time. Update both the
+  // catalog and historical snapshots so all system-generated text renders in
+  // Vietnamese. Customer-entered notes are never touched: only exact product
+  // name matches are replaced. Idempotent.
+  const LEGACY_PRODUCT_NAMES: Record<string, string> = {
+    'Party Tray': 'Khay lớn',
+    'Individual Portion': 'Phần nhỏ',
+  };
+  for (const [legacy, localized] of Object.entries(LEGACY_PRODUCT_NAMES)) {
+    await db.collection('products').updateMany({ name: legacy }, { $set: { name: localized } });
+    await db
+      .collection('orders')
+      .updateMany(
+        { 'items.productName': legacy },
+        { $set: { 'items.$[item].productName': localized } },
+        { arrayFilters: [{ 'item.productName': legacy }] } as never,
+      );
+    // Trip stops snapshot rendered notes that embed the product name.
+    for (const field of ['stops.allergyNotes', 'stops.customNotes']) {
+      const tripsWithLegacy = await db
+        .collection('trips')
+        .find({ [field]: legacy })
+        .toArray();
+      for (const trip of tripsWithLegacy) {
+        let changed = false;
+        const stops = (trip.stops ?? []).map((stop: Record<string, unknown>) => {
+          const next = { ...stop };
+          for (const key of ['allergyNotes', 'customNotes']) {
+            if (Array.isArray(next[key])) {
+              const replaced = (next[key] as string[]).map((entry) =>
+                entry === legacy
+                  ? localized
+                  : entry.startsWith(`${legacy}: `)
+                    ? `${localized}: ${entry.slice(legacy.length + 2)}`
+                    : entry,
+              );
+              if (replaced.some((entry, i) => entry !== (next[key] as string[])[i])) {
+                next[key] = replaced;
+                changed = true;
+              }
+            }
+          }
+          return next;
+        });
+        if (changed) {
+          await db.collection('trips').updateOne({ _id: trip._id }, { $set: { stops } });
+        }
+      }
+    }
+  }
+
   const now = new Date();
   await Promise.all([
     db.collection('products').updateOne(

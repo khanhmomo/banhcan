@@ -478,7 +478,7 @@ export function OrderForm({
 
   const summaryContent = (
     <>
-      <div className="grid gap-1.5 text-sm">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-1.5 text-sm">
         <div className="flex justify-between text-muted-foreground">
           <span>
             {trayCount} khay · {individualCount} phần
@@ -549,8 +549,8 @@ export function OrderForm({
           {vi.common.cancel}
         </button>
       </div>
-      <div className="grid gap-4 lg:grid-cols-[1fr_320px] lg:items-start">
-        <div className="grid min-w-0 gap-4">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[1fr_320px] lg:items-start">
+        <div className="grid grid-cols-[minmax(0,1fr)] min-w-0 gap-4">
           {/* Customer */}
           {mode === 'create' ? (
             <section className="rounded-lg border border-border bg-card">
@@ -599,7 +599,7 @@ export function OrderForm({
                       </Button>
                     </div>
                   ) : (
-                    <div className="grid gap-2">
+                    <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
                       <div className="relative">
                         <Search
                           className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
@@ -648,7 +648,7 @@ export function OrderForm({
                     </div>
                   )
                 ) : (
-                  <div className="grid gap-2 sm:grid-cols-2">
+                  <div className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2">
                     <Input
                       value={newName}
                       onChange={(event) => setNewName(event.target.value)}
@@ -680,7 +680,7 @@ export function OrderForm({
               ) : null}
             </header>
             <div className="px-4 py-3">
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2">
                 {(
                   [
                     { sku: 'TRAY', name: vi.orderForm.tray, price: trayPrice, count: trayCount },
@@ -760,7 +760,7 @@ export function OrderForm({
                             </span>
                             <span
                               className={cn(
-                                'min-w-0 truncate text-xs',
+                                'min-w-0 flex-1 basis-0 truncate text-xs',
                                 item.allergyFlag
                                   ? 'font-semibold text-destructive'
                                   : 'text-muted-foreground',
@@ -797,7 +797,7 @@ export function OrderForm({
                           </button>
                         </div>
                         {expanded ? (
-                          <div className="mt-2 grid gap-2 pl-7">
+                          <div className="mt-2 grid grid-cols-[minmax(0,1fr)] gap-2 pl-7">
                             <div className="flex flex-wrap items-center gap-2">
                               <select
                                 value={item.proteinOption}
@@ -879,9 +879,9 @@ export function OrderForm({
                 ))}
               </div>
             </header>
-            <div className="grid gap-3 px-4 py-3">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-3 px-4 py-3">
               {fulfillment === 'delivery' ? (
-                <div className="grid gap-2">
+                <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
                   <LocationInput value={location} onChange={setLocation} />
                   <Input
                     value={unit}
@@ -906,9 +906,9 @@ export function OrderForm({
                 {detailsOpen ? 'Ẩn' : 'Hiện'} giờ giao, hướng dẫn và ghi chú
               </button>
               {detailsOpen ? (
-                <div className="grid gap-2">
+                <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
                   <div className="grid grid-cols-2 gap-2">
-                    <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                    <label className="grid grid-cols-[minmax(0,1fr)] gap-1 text-xs font-medium text-muted-foreground">
                       Giờ bắt đầu
                       <Input
                         type="time"
@@ -917,7 +917,7 @@ export function OrderForm({
                         className="h-9"
                       />
                     </label>
-                    <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                    <label className="grid grid-cols-[minmax(0,1fr)] gap-1 text-xs font-medium text-muted-foreground">
                       Giờ kết thúc
                       <Input
                         type="time"

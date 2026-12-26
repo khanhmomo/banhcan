@@ -99,8 +99,8 @@ export default async function ReportsPage({
         </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
-        <section className="rounded-lg border border-border bg-card">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2 lg:items-start">
+        <section className="min-w-0 rounded-lg border border-border bg-card">
           <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
             {vi.reports.chartTitle}
           </h2>
@@ -127,17 +127,17 @@ export default async function ReportsPage({
           </div>
         </section>
 
-        <section className="rounded-lg border border-border bg-card">
+        <section className="min-w-0 rounded-lg border border-border bg-card">
           <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
             {vi.reports.methodTitle} — {formatBusinessDate(date)}
           </h2>
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border text-xs text-muted-foreground">
-                <th className="px-4 py-2 text-left font-medium">{vi.reports.method}</th>
-                <th className="px-4 py-2 text-right font-medium">{vi.reports.received}</th>
-                <th className="px-4 py-2 text-right font-medium">{vi.reports.refunded}</th>
-                <th className="px-4 py-2 text-right font-medium">{vi.reports.net}</th>
+                <th className="px-2 py-2 text-left font-medium sm:px-4">{vi.reports.method}</th>
+                <th className="px-2 py-2 text-right font-medium sm:px-4">{vi.reports.received}</th>
+                <th className="px-2 py-2 text-right font-medium sm:px-4">{vi.reports.refunded}</th>
+                <th className="px-2 py-2 text-right font-medium sm:px-4">{vi.reports.net}</th>
               </tr>
             </thead>
             <tbody>
@@ -145,12 +145,12 @@ export default async function ReportsPage({
                 const refunded = report.refundsByMethod[method] ?? 0;
                 return (
                   <tr key={method} className="border-b border-border/60 last:border-0">
-                    <td className="px-4 py-2 font-medium">{METHOD_LABELS[method]}</td>
-                    <td className="px-4 py-2 text-right tabular-nums">{formatCents(cents)}</td>
-                    <td className="px-4 py-2 text-right text-muted-foreground tabular-nums">
+                    <td className="px-2 py-2 font-medium sm:px-4">{METHOD_LABELS[method]}</td>
+                    <td className="px-2 py-2 text-right tabular-nums sm:px-4">{formatCents(cents)}</td>
+                    <td className="px-2 py-2 text-right text-muted-foreground tabular-nums sm:px-4">
                       {refunded ? `−${formatCents(refunded)}` : '—'}
                     </td>
-                    <td className="px-4 py-2 text-right font-medium tabular-nums">
+                    <td className="px-2 py-2 text-right font-medium tabular-nums sm:px-4">
                       {formatCents(cents - refunded)}
                     </td>
                   </tr>
@@ -160,7 +160,7 @@ export default async function ReportsPage({
           </table>
         </section>
 
-        <section className="rounded-lg border border-border bg-card">
+        <section className="min-w-0 rounded-lg border border-border bg-card">
           <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
             {vi.reports.outstandingTitle}{' '}
           </h2>
@@ -193,7 +193,7 @@ export default async function ReportsPage({
           )}
         </section>
 
-        <section className="rounded-lg border border-border bg-card">
+        <section className="min-w-0 rounded-lg border border-border bg-card">
           <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
             {vi.reports.eventsTitle} — {formatBusinessDate(date)}
           </h2>

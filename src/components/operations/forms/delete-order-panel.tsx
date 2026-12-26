@@ -61,7 +61,7 @@ export function DeleteOrderPanel({ orderId }: { orderId: string }) {
   }
 
   return (
-    <div className="grid max-w-lg gap-2.5 rounded-md border border-destructive/25 bg-destructive/5 p-3">
+    <div className="grid grid-cols-[minmax(0,1fr)] max-w-lg gap-2.5 rounded-md border border-destructive/25 bg-destructive/5 p-3">
       <p className="text-sm font-medium text-foreground">
         {preview ? vi.orders.bulkDeleteTitle(preview.deletableCount) : vi.orders.deleteConfirmTitle}
       </p>

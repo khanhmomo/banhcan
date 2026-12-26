@@ -156,7 +156,7 @@ export function PaymentPanel({
         <h2 className="text-sm font-semibold">{vi.orderDetail.payments}</h2>
         <span className={cn('text-xs font-medium', statusLabel.className)}>{statusLabel.text}</span>
       </header>
-      <div className="grid gap-4 px-4 py-3">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 px-4 py-3">
         <dl className="grid grid-cols-3 gap-2 text-sm">
           <div>
             <dt className="text-xs text-muted-foreground">{vi.orderDetail.totalLabel}</dt>
@@ -236,12 +236,12 @@ export function PaymentPanel({
         )}
 
         {refundTarget ? (
-          <div className="grid gap-2.5 rounded-md border border-destructive/25 bg-destructive/5 p-3">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5 rounded-md border border-destructive/25 bg-destructive/5 p-3">
             <p className="text-sm font-medium">
               {vi.orderDetail.refundFor} {METHOD_LABELS[refundTarget.method]} — tối đa{' '}
               {formatCents(refundTarget.refundableCents)}
             </p>
-            <div className="grid gap-2 sm:grid-cols-2">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2">
               <div className="relative">
                 <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs text-muted-foreground">
                   $
@@ -294,7 +294,7 @@ export function PaymentPanel({
         ) : null}
 
         {!disabled && balance > 0 ? (
-          <div className="grid gap-2.5">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5">
             <div className="flex gap-2">
               <div className="relative flex-1">
                 <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs text-muted-foreground">

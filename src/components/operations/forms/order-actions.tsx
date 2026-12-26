@@ -52,7 +52,7 @@ export function OrderActions({
   if (state !== 'open') return null;
 
   return (
-    <div className="grid gap-3">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" size="sm" disabled={pending} onClick={duplicate}>
           {vi.orders.duplicate}
@@ -70,7 +70,7 @@ export function OrderActions({
         ) : null}
       </div>
       {cancelOpen ? (
-        <div className="grid gap-2.5 rounded-md border border-destructive/25 bg-destructive/5 p-3">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5 rounded-md border border-destructive/25 bg-destructive/5 p-3">
           <Input
             value={reason}
             onChange={(event) => setReason(event.target.value)}

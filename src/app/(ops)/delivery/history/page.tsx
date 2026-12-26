@@ -73,7 +73,7 @@ export default async function TripHistoryPage({
           {vi.trips.historyEmpty}
         </p>
       ) : (
-        <div className="grid gap-3">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
           {enriched.map(({ trip, duringCents, byMethod }) => {
             const delivered = trip.stops.filter((stop) => stop.status === 'delivered');
             const unsuccessful = trip.stops.filter((stop) => stop.status === 'returned');

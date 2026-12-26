@@ -69,7 +69,7 @@ export function ResolveLocationPanel({
   }
 
   return (
-    <div className="grid gap-2 rounded-md border border-border bg-card px-3 py-2.5">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-md border border-border bg-card px-3 py-2.5">
       <Input
         value={text}
         onChange={(event) => setText(event.target.value)}

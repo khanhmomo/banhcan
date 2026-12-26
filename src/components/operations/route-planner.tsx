@@ -115,7 +115,7 @@ export function RoutePlanner({
   }
 
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
       {error ? (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3">
           <p className="text-sm font-medium text-destructive">{error}</p>
@@ -151,7 +151,7 @@ export function RoutePlanner({
                 <TriangleAlert className="size-3.5" aria-hidden />
                 {vi.trips.windowWarnings}
               </p>
-              <ul className="mt-1 grid gap-0.5 pl-5 text-xs text-foreground">
+              <ul className="mt-1 grid grid-cols-[minmax(0,1fr)] gap-0.5 pl-5 text-xs text-foreground">
                 {proposal.warnings.map((warning) => (
                   <li key={warning} className="list-disc">
                     {warning}
@@ -195,7 +195,7 @@ export function RoutePlanner({
           </p>
 
           {/* stops list */}
-          <ol className="grid gap-2">
+          <ol className="grid grid-cols-[minmax(0,1fr)] gap-2">
             {proposal.stops.map((stop, index) => (
               <li
                 key={stop.orderId}

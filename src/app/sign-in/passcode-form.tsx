@@ -31,7 +31,7 @@ export function PasscodeForm() {
 
   return (
     <form
-      className="mt-5 grid gap-3"
+      className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-3"
       onSubmit={(event) => {
         event.preventDefault();
         submit();

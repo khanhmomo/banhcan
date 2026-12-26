@@ -81,8 +81,10 @@ prep.stderr.on('data', (d) => (prepOut += d));
 await new Promise((resolve) => prep.on('exit', resolve));
 console.log(prepOut.trim().split('\n').slice(-3).join('\n'));
 
+console.log('building (production mode — dev mode is unavailable while a dev\n// server is running, and production rendering is what ships)…');
+await run('npx', ['next', 'build'], env);
 console.log('starting server…');
-const server = spawn('npx', ['next', 'dev', '-p', String(PORT)], { env, stdio: 'pipe' });
+const server = spawn('npx', ['next', 'start', '-p', String(PORT)], { env, stdio: 'pipe' });
 server.stdout.on('data', () => {});
 server.stderr.on('data', () => {});
 
@@ -143,19 +145,29 @@ try {
       const result = await page.evaluate(() => {
         const docOverflow = document.documentElement.scrollWidth - window.innerWidth;
         const bodyOverflow = document.body.scrollWidth - window.innerWidth;
-        // find visibly overflowing elements (ignore intentionally hidden/truncated)
+        // Component-level methodology: measure actual bounding rectangles.
+        // Ancestor overflow clipping is NOT a reason to exclude an element —
+        // clipping is exactly what conceals broken layouts from users, and the
+        // main scroll container computes overflow-x:auto per CSS spec, which
+        // would otherwise exempt every single element (false negatives).
+        // Only the explicitly intended horizontal scrolling components below
+        // are exempted — and only when the scroller itself fits the viewport,
+        // so its content remains reachable by local scrolling.
+        const INTENTIONAL_SCROLLERS = '[data-qa-scroller], .route-stop-strip';
+        function insideIntentionalScroller(el) {
+          const scroller = el.closest(INTENTIONAL_SCROLLERS);
+          if (!scroller) return false;
+          const sr = scroller.getBoundingClientRect();
+          return sr.right <= window.innerWidth + 1 && sr.left >= -1;
+        }
         const offenders = [...document.querySelectorAll('main *')]
           .filter((el) => {
             const rect = el.getBoundingClientRect();
-            if (rect.width < 3) return false;
-            if (rect.right <= window.innerWidth + 1) return false;
-            let cur = el;
-            while (cur) {
-              const style = getComputedStyle(cur);
-              if (style.overflowX === 'auto' || style.overflowX === 'scroll') return false;
-              if (style.overflow === 'hidden' || style.overflowX === 'hidden') return false;
-              cur = cur.parentElement;
-            }
+            if (rect.width < 3 || rect.height < 2) return false;
+            if (rect.right <= window.innerWidth + 1 && rect.left >= -1) return false;
+            const style = getComputedStyle(el);
+            if (style.visibility === 'hidden' || style.display === 'none') return false;
+            if (insideIntentionalScroller(el)) return false;
             return true;
           })
           .slice(0, 4)
@@ -178,10 +190,38 @@ try {
           .map((el) => (el.textContent || '').trim().slice(0, 60));
         return { docOverflow, bodyOverflow, offenders, rawUrls };
       });
+      // re-scan in the fully-scrolled state: end-of-list content, sticky action
+      // bars and expanded content must conform too
+      await page.evaluate(() => {
+        const m = document.querySelector('main');
+        if (m) m.scrollTop = m.scrollHeight;
+        window.scrollTo(0, document.body.scrollHeight);
+      });
+      await page.waitForTimeout(400);
+      const scrolled = await page.evaluate(() => {
+        const vw = window.innerWidth;
+        let count = 0;
+        const sample = [];
+        document.querySelectorAll('main *').forEach((el) => {
+          const r = el.getBoundingClientRect();
+          if (r.width >= 3 && r.height >= 2 && (r.right > vw + 1 || r.left < -1)) {
+            const style = getComputedStyle(el);
+            if (style.visibility !== 'hidden' && style.display !== 'none') {
+              count += 1;
+              if (sample.length < 2) {
+                sample.push(`${el.tagName.toLowerCase()}.${(el.className || '').toString().slice(0, 40)}`);
+              }
+            }
+          }
+        });
+        return { count, sample };
+      });
+      result.offenders = [...result.offenders, ...scrolled.sample.map((s) => `scrolled:${s}`)].slice(0, 4);
+      result.scrolledCount = scrolled.count;
       const overflowPx = Math.max(result.docOverflow, result.bodyOverflow);
       check(
         `${viewport.name} ${path}: no horizontal overflow`,
-        overflowPx <= 0 && result.offenders.length === 0,
+        overflowPx <= 0 && result.offenders.length === 0 && result.scrolledCount === 0,
         overflowPx > 0
           ? `doc +${overflowPx}px; offenders: ${result.offenders.join(' | ')}`
           : result.offenders.join(' | '),

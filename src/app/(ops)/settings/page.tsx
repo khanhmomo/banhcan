@@ -19,7 +19,7 @@ export default async function SettingsPage() {
   return (
     <div>
       <PageHeader title={vi.pwa.settingsTitle} />
-      <div className="grid max-w-xl gap-4">
+      <div className="grid grid-cols-[minmax(0,1fr)] max-w-xl gap-4">
         <OriginPanel current={origin ? displayLocationText(origin) : null} />
         <InstallPanel />
         <Link

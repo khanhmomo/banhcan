@@ -550,7 +550,7 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
                       </>
                     ) : null}
                   </div>
-                  <div className="mt-1 flex items-center gap-2 text-xs">
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
                     <span className={cn('font-medium', paymentTone[payment])}>
                       {paymentLabel[payment]}
                       {payment === 'partial' || payment === 'unpaid'

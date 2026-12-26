@@ -127,14 +127,14 @@ function TrashSection({ rows }: { rows: TrashRow[] }) {
           ) : null}
 
           {permanentOpen ? (
-            <div className="grid gap-2 border-b border-destructive/25 bg-destructive/5 px-4 py-3">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-2 border-b border-destructive/25 bg-destructive/5 px-4 py-3">
               <p className="text-sm font-medium text-foreground">
                 {vi.dataManagement.permanentDeleteTitle}
               </p>
               <p className="text-xs text-muted-foreground">
                 {vi.dataManagement.permanentDeleteBody}
               </p>
-              <label className="grid max-w-xs gap-1 text-xs font-medium text-muted-foreground">
+              <label className="grid grid-cols-[minmax(0,1fr)] max-w-xs gap-1 text-xs font-medium text-muted-foreground">
                 {vi.dataManagement.permanentDeleteTypeHint(phrase)}
                 <input
                   value={confirmText}
@@ -307,14 +307,14 @@ function TripTrashSection({ rows }: { rows: TripTrashRow[] }) {
           ) : null}
 
           {permanentOpen ? (
-            <div className="grid gap-2 border-b border-destructive/25 bg-destructive/5 px-4 py-3">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-2 border-b border-destructive/25 bg-destructive/5 px-4 py-3">
               <p className="text-sm font-medium text-foreground">
                 {vi.dataManagement.permanentDeleteTripTitle}
               </p>
               <p className="text-xs text-muted-foreground">
                 {vi.dataManagement.permanentDeleteTripBody}
               </p>
-              <label className="grid max-w-xs gap-1 text-xs font-medium text-muted-foreground">
+              <label className="grid grid-cols-[minmax(0,1fr)] max-w-xs gap-1 text-xs font-medium text-muted-foreground">
                 {vi.dataManagement.permanentDeleteTypeHint(phrase)}
                 <input
                   value={confirmText}
@@ -420,7 +420,7 @@ function BackupSection() {
       <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
         {vi.dataManagement.backupTitle}
       </h2>
-      <div className="grid gap-2.5 px-4 py-3">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5 px-4 py-3">
         <p className="text-xs text-muted-foreground">{vi.dataManagement.backupBody}</p>
         {error ? <p className="text-xs text-destructive">{error}</p> : null}
         <div>
@@ -441,7 +441,7 @@ export function DataManagement({
   tripTrashRows: TripTrashRow[];
 }) {
   return (
-    <div className="grid max-w-2xl gap-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] max-w-2xl gap-4">
       <TrashSection rows={trashRows} />
       <TripTrashSection rows={tripTrashRows} />
       <BackupSection />

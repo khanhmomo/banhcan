@@ -113,7 +113,7 @@ export function KitchenBoard({ units }: { units: KitchenUnit[] }) {
   return (
     <div>
       <div className="mb-4 flex items-center gap-2">
-        <div className="flex flex-1 gap-1 overflow-x-auto rounded-lg border border-border bg-card p-1">
+        <div className="flex flex-1 flex-wrap gap-1 rounded-lg border border-border bg-card p-1">
           {filterTabs.map((tab) => (
             <button
               key={tab.key}

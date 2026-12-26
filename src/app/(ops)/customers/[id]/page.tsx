@@ -48,7 +48,7 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
         {formatPhone(customer.phoneE164)}
       </p>
 
-      <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2 lg:items-start">
         <section className="rounded-lg border border-border bg-card">
           <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
             {vi.customers.savedAddresses}

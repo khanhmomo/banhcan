@@ -16,7 +16,7 @@ export default async function ActiveTripPage() {
   const trip = await getActiveTrip();
   if (!trip) {
     return (
-      <div className="grid min-h-0 flex-1 place-items-center px-4">
+      <div className="grid grid-cols-[minmax(0,1fr)] min-h-0 flex-1 place-items-center px-4">
         <div className="rounded-lg border border-border bg-card px-6 py-10 text-center">
           <p className="text-sm text-muted-foreground">{vi.trips.noActiveTrip}</p>
           <Link

@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   ArrowUp,
   Check,
+  ChevronDown,
   ClipboardCopy,
   Navigation,
   Phone,
@@ -116,6 +117,7 @@ export function ActiveTrip({ trip }: { trip: ActiveTripData }) {
   const [reordering, setReordering] = useState(false);
   const [endConfirm, setEndConfirm] = useState(false);
   const [cancelConfirm, setCancelConfirm] = useState(false);
+  const [upcomingOpen, setUpcomingOpen] = useState(false);
   const [pending, startTransition] = useTransition();
   const completionKey = useRef(crypto.randomUUID());
 
@@ -253,7 +255,7 @@ export function ActiveTrip({ trip }: { trip: ActiveTripData }) {
               {vi.trips.navigateHome}
             </a>
             {endConfirm ? (
-              <div className="grid gap-2 rounded-lg border border-border bg-muted/40 p-3">
+              <div className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-lg border border-border bg-muted/40 p-3">
                 <p className="text-center text-sm font-medium text-foreground">
                   {vi.trips.endTripConfirm}
                 </p>
@@ -298,7 +300,7 @@ export function ActiveTrip({ trip }: { trip: ActiveTripData }) {
     return (
       <div className="flex min-h-0 flex-1 flex-col bg-background">
         {header}
-        <div className="grid flex-1 place-items-center px-4">
+        <div className="grid grid-cols-[minmax(0,1fr)] flex-1 place-items-center px-4">
           <div className="text-center">
             <p className="text-sm text-muted-foreground">{vi.trips.noActiveTrip}</p>
             <Link
@@ -341,7 +343,7 @@ export function ActiveTrip({ trip }: { trip: ActiveTripData }) {
                 {current.customerName}
               </h2>
               <span className="text-xs text-muted-foreground tabular-nums">
-                {current.orderNumber}
+                #{current.orderNumber.split('-').pop()}
               </span>
             </div>
             {current.requestedWindow ? (
@@ -377,7 +379,7 @@ export function ActiveTrip({ trip }: { trip: ActiveTripData }) {
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               {vi.trips.itemsAtStop}
             </p>
-            <ul className="mt-1.5 grid gap-1.5">
+            <ul className="mt-1.5 grid grid-cols-[minmax(0,1fr)] gap-1.5">
               {current.items.map((item, index) => (
                 <li key={index} className="flex items-baseline gap-2 text-sm">
                   <span
@@ -451,7 +453,7 @@ export function ActiveTrip({ trip }: { trip: ActiveTripData }) {
           </div>
 
           {exceptionOpen ? (
-            <div className="grid gap-2 rounded-lg border border-warning/60 bg-warning/5 p-3">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-lg border border-warning/60 bg-warning/5 p-3">
               <div className="flex flex-wrap gap-1.5">
                 {[vi.trips.customerUnavailable, vi.trips.incorrectAddress].map((preset) => (
                   <button
@@ -506,11 +508,27 @@ export function ActiveTrip({ trip }: { trip: ActiveTripData }) {
             </div>
           ) : null}
 
-          {/* upcoming stops */}
+          {/* upcoming stops — collapsed by default so the current stop and
+              primary actions dominate the viewport; expandable for reordering */}
           {upcoming.length ? (
             <section className="rounded-lg border border-border bg-card">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2.5">
-                <h3 className="text-sm font-semibold text-foreground">{vi.trips.nextStops}</h3>
+              <button
+                type="button"
+                onClick={() => setUpcomingOpen(!upcomingOpen)}
+                aria-expanded={upcomingOpen}
+                className="flex w-full items-center justify-between gap-2 border-b border-border px-4 py-3 text-left"
+              >
+                <h3 className="text-sm font-semibold text-foreground">
+                  {vi.trips.nextStops} ({upcoming.length})
+                </h3>
+                <ChevronDown
+                  className={cn('size-4 text-muted-foreground transition-transform', upcomingOpen ? 'rotate-180' : '')}
+                  aria-hidden
+                />
+              </button>
+              {upcomingOpen ? (
+              <>
+              <div className="flex flex-wrap items-center justify-end gap-2 border-b border-border px-4 py-2.5">
                 <div className="flex shrink-0 gap-1.5">
                   <button
                     type="button"
@@ -613,6 +631,8 @@ export function ActiveTrip({ trip }: { trip: ActiveTripData }) {
                   </li>
                 ))}
               </ul>
+              </>
+              ) : null}
             </section>
           ) : null}
 
@@ -684,7 +704,7 @@ export function ActiveTrip({ trip }: { trip: ActiveTripData }) {
               <div className="min-w-0">
                 <p className="text-base font-bold text-foreground">{vi.trips.paymentSheetTitle}</p>
                 <p className="truncate text-xs text-muted-foreground">
-                  {current.customerName} · {current.orderNumber}
+                  {current.customerName} · #{current.orderNumber.split('-').pop()}
                 </p>
               </div>
               <button
@@ -698,7 +718,7 @@ export function ActiveTrip({ trip }: { trip: ActiveTripData }) {
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-              <div className="grid gap-3 pb-2">
+              <div className="grid grid-cols-[minmax(0,1fr)] gap-3 pb-2">
                 {/* amounts */}
                 <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 rounded-md bg-muted/50 px-3 py-2 text-sm">
                   <span className="text-muted-foreground tabular-nums">
@@ -743,7 +763,7 @@ export function ActiveTrip({ trip }: { trip: ActiveTripData }) {
 
                 {current.balanceCents <= 0 ? null : (
                   <>
-                    <div className="grid grid-cols-[1fr_auto] gap-2">
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
                       <input
                         type="text"
                         inputMode="decimal"
@@ -936,7 +956,7 @@ function StopHistoryList({ finished }: { finished: StopData[] }) {
                 {stop.customerName}
               </span>
               <span className="ml-2 text-xs text-muted-foreground tabular-nums">
-                {stop.orderNumber}
+                #{stop.orderNumber.split('-').pop()}
                 {stop.completedAt
                   ? ` · ${new Date(stop.completedAt).toLocaleTimeString('vi-VN', {
                       hour: '2-digit',

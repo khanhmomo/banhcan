@@ -16,7 +16,7 @@ export function OriginPanel({ current }: { current: string | null }) {
       <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
         {vi.settings.originTitle}
       </h2>
-      <div className="grid gap-3 px-4 py-3">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 px-4 py-3">
         <p className="text-xs text-muted-foreground">{vi.settings.originBody}</p>
         <p className="text-sm">
           <span className="font-medium text-foreground">{vi.settings.originCurrent}: </span>

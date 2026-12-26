@@ -61,7 +61,7 @@ function SimpleRow({ row, tone }: { row: Row; tone?: 'success' | 'muted' }) {
   return (
     <Link
       href={`/orders/${row.order._id.toString()}`}
-      className="block rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="block min-w-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <article
         className={cn(
@@ -143,8 +143,8 @@ function Section({
 }) {
   if (!count) return null;
   return (
-    <section>
-      <h2 className="mb-2 flex items-baseline gap-2 text-sm font-semibold text-foreground">
+    <section className="min-w-0">
+      <h2 className="mb-2 flex flex-wrap items-baseline gap-x-2 text-sm font-semibold text-foreground">
         {title}
         <span className="text-xs font-normal text-muted-foreground">
           {count} {vi.delivery.ordersCount}
@@ -222,7 +222,7 @@ export default async function DeliveryPage({
       <PageHeader
         title={vi.delivery.title}
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Link
               href="/delivery/history"
               className="rounded-md border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-accent/50"
@@ -237,10 +237,10 @@ export default async function DeliveryPage({
       {activeTrip ? (
         <Link
           href="/delivery/trip"
-          className="mb-4 flex items-center gap-3 rounded-lg border-2 border-primary bg-primary/5 px-4 py-3 outline-none transition-colors hover:bg-primary/10 focus-visible:ring-2 focus-visible:ring-ring"
+          className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border-2 border-primary bg-primary/5 px-4 py-3 outline-none transition-colors hover:bg-primary/10 focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Truck className="size-6 shrink-0 text-primary" aria-hidden />
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 basis-24">
             <p className="text-sm font-bold text-foreground">{vi.trips.activeTrip}</p>
             <p className="text-xs text-muted-foreground">
               {vi.trips.progress(
@@ -282,10 +282,10 @@ export default async function DeliveryPage({
           {vi.delivery.emptyDay}
         </p>
       ) : (
-        <div className="grid gap-5">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
           {returnedReview.length ? (
             <Section title={vi.trips.returnedReview} count={returnedReview.length}>
-              <div className="grid gap-2.5">
+              <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5">
                 {returnedReview.map((row) => (
                   <div key={row.order._id.toString()} className="relative">
                     <SimpleRow row={row} />
@@ -324,7 +324,7 @@ export default async function DeliveryPage({
             count={preparing.length}
             hint={vi.delivery.notYetPacked}
           >
-            <div className="grid gap-2.5">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5">
               {preparing.map((row) => (
                 <SimpleRow key={row.order._id.toString()} row={row} />
               ))}
@@ -332,7 +332,7 @@ export default async function DeliveryPage({
           </Section>
 
           <Section title={vi.trips.addressNeededSection} count={needsAddress.length}>
-            <div className="grid gap-2.5">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5">
               {needsAddress.map((row) => (
                 <SimpleRow key={row.order._id.toString()} row={row} />
               ))}
@@ -340,7 +340,7 @@ export default async function DeliveryPage({
           </Section>
 
           <Section title={vi.trips.inTrip} count={inTrip.length}>
-            <div className="grid gap-2.5">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5">
               {inTrip.map((row) => (
                 <SimpleRow key={row.order._id.toString()} row={row} />
               ))}
@@ -348,7 +348,7 @@ export default async function DeliveryPage({
           </Section>
 
           <Section title={vi.trips.deliveredSection} count={delivered.length}>
-            <div className="grid gap-2.5">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5">
               {delivered.map((row) => (
                 <SimpleRow key={row.order._id.toString()} row={row} tone="muted" />
               ))}

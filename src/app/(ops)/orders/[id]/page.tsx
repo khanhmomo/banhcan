@@ -100,14 +100,14 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
         </p>
       ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-[1fr_340px] lg:items-start">
-        <div className="grid min-w-0 gap-4">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[1fr_340px] lg:items-start">
+        <div className="grid grid-cols-[minmax(0,1fr)] min-w-0 gap-4">
           {/* Customer */}
           <section className="rounded-lg border border-border bg-card">
             <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
               {vi.orderDetail.customer}
             </h2>
-            <div className="grid gap-1.5 px-4 py-3 text-sm">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-1.5 px-4 py-3 text-sm">
               <p className="font-medium">{order.customerSnapshot.displayName}</p>
               <p className="text-muted-foreground tabular-nums">
                 {formatPhone(order.customerSnapshot.phoneE164)}
@@ -141,7 +141,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
                 {vi.orderDetail.deliveryLocation}
               </h2>
-              <div className="grid gap-2 px-4 py-3">
+              <div className="grid grid-cols-[minmax(0,1fr)] gap-2 px-4 py-3">
                 {order.locationSnapshot ? (
                   <>
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -209,7 +209,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                     ) : null}
                   </>
                 ) : (
-                  <div className="grid gap-2">
+                  <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
                     <p className="flex items-center gap-1.5 text-sm text-amber-700">
                       <TriangleAlert className="size-4" aria-hidden />
                       {vi.orderDetail.noLocation}
@@ -282,7 +282,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                 </li>
               ))}
             </ul>
-            <dl className="grid gap-1 border-t border-border px-4 py-3 text-sm">
+            <dl className="grid grid-cols-[minmax(0,1fr)] gap-1 border-t border-border px-4 py-3 text-sm">
               <div className="flex justify-between text-muted-foreground">
                 <dt>{vi.common.subtotal}</dt>
                 <dd className="tabular-nums">{formatCents(subtotalCents)}</dd>
