@@ -9,6 +9,12 @@ import { vi } from '@/lib/vi';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
+function formatDdMmYyyy(date: string) {
+  const [year, month, day] = date.split('-');
+  if (!year || !month || !day) return date;
+  return `${day}/${month}/${year}`;
+}
+
 function shiftDate(date: string, days: number) {
   const base = new Date(`${date}T12:00:00Z`);
   base.setUTCDate(base.getUTCDate() + days);
@@ -35,7 +41,7 @@ function DateNavInner() {
   }
 
   return (
-    <div className="flex items-center gap-1">
+    <div className="flex items-center gap-1 whitespace-nowrap">
       <Button
         type="button"
         variant="outline"
@@ -46,13 +52,21 @@ function DateNavInner() {
       >
         <ChevronLeft aria-hidden />
       </Button>
-      <Input
-        type="date"
-        aria-label={vi.common.businessDate}
-        value={value}
-        onChange={(event) => navigate(event.target.value)}
-        className="h-9 w-28 text-center sm:w-[9.5rem]"
-      />
+      <div className="relative h-9 w-[5.75rem] shrink-0 sm:w-[6.5rem]">
+        <Input
+          type="date"
+          aria-label={vi.common.businessDate}
+          value={value}
+          onChange={(event) => navigate(event.target.value)}
+          className="absolute inset-0 h-9 w-full cursor-pointer opacity-0"
+        />
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-md border border-input bg-background text-xs font-medium whitespace-nowrap tabular-nums sm:text-sm"
+        >
+          {formatDdMmYyyy(value)}
+        </span>
+      </div>
       <Button
         type="button"
         variant="outline"

@@ -15,13 +15,11 @@ import { dailyReport, listOutstandingOrders, receiptsTrend } from '@/server/serv
 export const metadata: Metadata = { title: vi.reports.title };
 export const dynamic = 'force-dynamic';
 
-const dayFormatter = new Intl.DateTimeFormat('vi-VN', {
-  timeZone: 'America/Chicago',
-  weekday: 'short',
-});
+// Compact Vietnamese weekday labels for chart axes: CN, T2 … T7.
+const WEEKDAY_LABELS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'] as const;
 
 function shortDay(date: string) {
-  return dayFormatter.format(new Date(`${date}T12:00:00Z`));
+  return WEEKDAY_LABELS[new Date(`${date}T12:00:00Z`).getUTCDay()];
 }
 
 export default async function ReportsPage({
