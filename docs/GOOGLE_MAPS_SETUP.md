@@ -13,9 +13,16 @@ just without optimization, distances, or the interactive map.
    - **Maps JavaScript API** — the interactive preview map in the browser.
    - **Geocoding API** — verifies street addresses so they become routing-ready.
      Direct link: https://console.cloud.google.com/apis/library/geocoding-backend.googleapis.com
-   - **Places API** — address autocomplete in Settings → Điểm xuất phát.
-     Optional: without it the field still accepts typed addresses and Google
-     Maps links, and the server geocodes them on save.
+   - **Places API (New)** — address autocomplete in Settings → Điểm xuất phát and
+     the order-form delivery address field. Direct link:
+     https://console.cloud.google.com/apis/library/places-backend.googleapis.com
+
+   IMPORTANT: it must be **Places API (New)**, not the legacy "Places API".
+   The legacy `AutocompleteService` is deprecated and cannot even be activated
+   in newer projects (the browser reports `LegacyApiNotActivatedMapError`).
+   The app uses only the modern `AutocompleteSuggestion` class. Without this
+   API the fields still accept typed addresses and Google Maps links, and the
+   server geocodes them on save — autocomplete just won't suggest.
 4. Under **APIs & Services → Credentials**, create **two** API keys:
    - `banhcan-server` — used only by the backend.
    - `banhcan-browser` — used only by the preview map in the browser.
@@ -30,8 +37,10 @@ just without optimization, distances, or the interactive map.
 - Application restrictions: **HTTP referrers** → add:
   - `https://banhcan.ktprod.com/*`
   - `http://localhost:3000/*` (development)
-- API restrictions: **Restrict key** → select **Maps JavaScript API** and **Places API**
-  (Places powers the settings autocomplete; omit it to skip autocomplete).
+- API restrictions: **Restrict key** → select **Maps JavaScript API** and **Places API (New)**
+  (Places powers autocomplete; omitting it only disables suggestions, not saving).
+  If the key restricts APIs and Places API (New) is missing from the list, the
+  browser network log shows `403` on `places.googleapis.com/.../AutocompletePlaces`.
 
 This key is embedded in the page by design — referrer restriction is what protects it.
 

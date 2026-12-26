@@ -8,6 +8,7 @@ import { parseGoogleMapsLink } from '@/lib/maps-link';
 import { cn } from '@/lib/utils';
 import { vi } from '@/lib/vi';
 import { Input } from '@/components/ui/input';
+import { createAutocompleteSession, type AutocompleteSession, type PlaceSuggestion } from '@/lib/places-autocomplete';
 
 type Suggestion = {
   id: string;
@@ -63,6 +64,20 @@ export function LocationInput({
   const [activeIndex, setActiveIndex] = useState(-1);
   const containerRef = useRef<HTMLDivElement>(null);
   const selectionRef = useRef(value.locationId);
+  const [placeSuggestions, setPlaceSuggestions] = useState<PlaceSuggestion[]>([]);
+  const placesSessionRef = useRef<AutocompleteSession | null>(null);
+  const placesSeqRef = useRef(0);
+
+  // Places API (New) session — null when unavailable; manual entry unaffected.
+  useEffect(() => {
+    let cancelled = false;
+    createAutocompleteSession().then((session) => {
+      if (!cancelled) placesSessionRef.current = session;
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Debounced autocomplete search.
   useEffect(() => {
@@ -81,6 +96,19 @@ export function LocationInput({
         .then((response) => (response.ok ? response.json() : { suggestions: [] }))
         .then((body: { suggestions: Suggestion[] }) => setSuggestions(body.suggestions))
         .catch(() => setSuggestions([]));
+
+      // Google Places suggestions — skipped for URLs (a pasted link needs no
+      // autocomplete) and guarded against stale out-of-order responses.
+      const session = placesSessionRef.current;
+      if (!session || /^https?:\/\//i.test(query) || query.length < 3) {
+        setPlaceSuggestions([]);
+      } else {
+        const seq = ++placesSeqRef.current;
+        session.fetch(query).then((results) => {
+          if (seq !== placesSeqRef.current) return;
+          setPlaceSuggestions(results ?? []);
+        });
+      }
     }, 200);
     return () => clearTimeout(handle);
   }, [value.text, value.locationId]);
@@ -111,8 +139,24 @@ export function LocationInput({
   const exact = suggestions.filter((suggestion) => suggestion.matchKind === 'exact');
   const partial = suggestions.filter((suggestion) => suggestion.matchKind !== 'exact');
   const shown = [...exact, ...partial];
+  // A saved-location exact match on identical text is strictly more useful
+  // than a Google prediction for the same text — keep both but cap noise.
+  const shownPlaces = placeSuggestions.slice(0, 4);
+  const totalEntries = shown.length + shownPlaces.length;
   const meaning = interpret(value.text);
   const linked = Boolean(value.locationId);
+
+  function pickPlace(prediction: PlaceSuggestion) {
+    // The prediction fills the text as a plain street address — never a
+    // saved-location link. Server-side geocoding verifies it authoritatively
+    // on save, so nothing here is silently treated as geocoded.
+    selectionRef.current = undefined;
+    onChange({ text: prediction.description, locationId: undefined });
+    setOpen(false);
+    setActiveIndex(-1);
+    setPlaceSuggestions([]);
+    placesSessionRef.current?.endSession();
+  }
 
   return (
     <div ref={containerRef} className="relative">
@@ -127,23 +171,24 @@ export function LocationInput({
           onChange={(event) => typeText(event.target.value)}
           onFocus={() => setOpen(true)}
           onKeyDown={(event) => {
-            if (!open || !shown.length) return;
+            if (!open || !totalEntries) return;
             if (event.key === 'ArrowDown') {
               event.preventDefault();
-              setActiveIndex((index) => Math.min(index + 1, shown.length - 1));
+              setActiveIndex((index) => Math.min(index + 1, totalEntries - 1));
             } else if (event.key === 'ArrowUp') {
               event.preventDefault();
               setActiveIndex((index) => Math.max(index - 1, -1));
             } else if (event.key === 'Enter' && activeIndex >= 0) {
               event.preventDefault();
-              pick(shown[activeIndex]);
+              if (activeIndex < shown.length) pick(shown[activeIndex]);
+              else pickPlace(shownPlaces[activeIndex - shown.length]);
             } else if (event.key === 'Escape') {
               setOpen(false);
             }
           }}
           placeholder={vi.orderForm.addressPlaceholder}
           aria-label={vi.orderForm.deliveryAddress}
-          aria-expanded={open && shown.length > 0}
+          aria-expanded={open && totalEntries > 0}
           aria-autocomplete="list"
           role="combobox"
           aria-controls={`${inputId}-suggestions`}
@@ -152,7 +197,7 @@ export function LocationInput({
         />
       </div>
 
-      {open && shown.length ? (
+      {open && totalEntries ? (
         <ul
           id={`${inputId}-suggestions`}
           role="listbox"
@@ -201,6 +246,42 @@ export function LocationInput({
               {vi.orderForm.suggestionsSimilar}
             </li>
           ) : null}
+          {shownPlaces.length ? (
+            <li className="px-2.5 pt-2 pb-0.5 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
+              {vi.orderForm.suggestionsGoogle}
+            </li>
+          ) : null}
+          {shownPlaces.map((prediction, placeIndex) => {
+            const index = shown.length + placeIndex;
+            return (
+              <li key={`g-${prediction.placeId}`} role="option" aria-selected={index === activeIndex}>
+                <button
+                  type="button"
+                  onClick={() => pickPlace(prediction)}
+                  className={cn(
+                    'flex w-full items-start gap-2 px-2.5 py-2 text-left outline-none',
+                    index === activeIndex
+                      ? 'bg-accent'
+                      : 'hover:bg-accent/70 focus-visible:bg-accent',
+                  )}
+                >
+                  <span className="mt-0.5 shrink-0">
+                    <MapPin className="size-3.5 text-muted-foreground" aria-hidden />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-medium">
+                      {prediction.mainText}
+                    </span>
+                    {prediction.secondaryText ? (
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {prediction.secondaryText}
+                      </span>
+                    ) : null}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
         </ul>
       ) : null}
 

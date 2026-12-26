@@ -257,6 +257,7 @@ export const vi = {
     unresolvedHint:
       'Chưa nhận ra địa chỉ — vẫn tạo đơn được, nhưng phải bổ sung vị trí trước khi giao',
     suggestionsSaved: 'Địa chỉ đã lưu',
+    suggestionsGoogle: 'Địa chỉ từ Google',
     suggestionsSimilar: 'Địa chỉ gần giống — chọn một hoặc tiếp tục gõ',
   },
   orderDetail: {
@@ -647,6 +648,8 @@ export const vi = {
     originPlaceholder: 'Ví dụ: 12345 Example Lane, Houston, TX hoặc link Google Maps',
     originSave: 'Lưu điểm xuất phát',
     originSaved: 'Đã lưu điểm xuất phát.',
+    originSavedUnverified:
+      'Đã lưu, nhưng chưa xác minh được vị trí trên Google Maps. Chuyến giao sẽ báo lỗi khi lên lộ trình — hãy nhập địa chỉ đầy đủ hơn hoặc dán link Google Maps.',
     originCurrent: 'Điểm xuất phát hiện tại',
     originEmpty: 'Chưa đặt điểm xuất phát.',
   },

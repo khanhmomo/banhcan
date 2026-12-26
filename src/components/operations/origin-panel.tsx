@@ -37,7 +37,11 @@ export function OriginPanel({ current }: { current: string | null }) {
             startTransition(async () => {
               const result = await setDeliveryOriginAction({ text });
               if (result.ok) {
-                setMessage(vi.settings.originSaved);
+                setMessage(
+                  result.verified === false
+                    ? vi.settings.originSavedUnverified
+                    : vi.settings.originSaved,
+                );
                 setText('');
               } else {
                 setError(result.error);

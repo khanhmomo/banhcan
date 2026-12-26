@@ -8,9 +8,9 @@ declare global {
 }
 
 /**
- * Shared Google Maps JS loader. The `places` library is always requested:
- * loading it costs nothing when the key lacks the API — prediction calls
- * simply fail and callers degrade to plain text input.
+ * Shared Google Maps JS loader. `loading=async` enables the dynamic
+ * `importLibrary` bootstrap — feature libraries (places) load on demand
+ * through Places API (New), never the legacy services.
  */
 export function loadMapsApi(key: string): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -30,7 +30,7 @@ export function loadMapsApi(key: string): Promise<void> {
     }
     const script = document.createElement('script');
     script.dataset.banhcanMaps = '1';
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&language=vi&libraries=places`;
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&language=vi&loading=async`;
     script.async = true;
     script.onload = () => resolve();
     script.onerror = () => reject(new Error('maps load failed'));

@@ -2,20 +2,16 @@
 
 import { useEffect, useRef, useState } from 'react';
 
-import { loadMapsApi } from '@/lib/google-maps';
-
-type Prediction = {
-  placeId: string;
-  description: string;
-  mainText: string;
-  secondaryText: string;
-};
+import { createAutocompleteSession, type AutocompleteSession } from '@/lib/places-autocomplete';
 
 /**
- * Address input with Google Places autocomplete (the existing mapping
- * provider). Degrades silently to a plain text input when the browser key
- * is absent, the script fails, or the Places API is not enabled — manual
- * entry always works because the server geocodes and verifies on save.
+ * Address input with Google Places API (New) autocomplete. Degrades to a
+ * plain text input when the browser key is absent or Places is unavailable —
+ * manual entry always works because the server geocodes and verifies on save.
+ *
+ * Cost and correctness controls: 300ms debounce, minimum query length,
+ * stale-response sequence guard (out-of-order responses are discarded),
+ * and session-token refresh after every selection.
  */
 export function AddressAutocompleteInput({
   value,
@@ -31,28 +27,21 @@ export function AddressAutocompleteInput({
   id?: string;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const serviceRef = useRef<{ autocomplete: unknown; token: unknown } | null>(null);
-  const [predictions, setPredictions] = useState<Prediction[]>([]);
+  const sessionRef = useRef<AutocompleteSession | null>(null);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const requestSeqRef = useRef(0);
+  const suppressRef = useRef(false);
+  const [predictions, setPredictions] = useState<
+    Array<{ placeId: string; description: string; mainText: string; secondaryText: string }>
+  >([]);
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const suppressRef = useRef(false);
 
   useEffect(() => {
-    const key = process.env.NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY;
-    if (!key) return;
     let cancelled = false;
-    loadMapsApi(key)
-      .then(() => {
-        if (cancelled || !window.google?.maps?.places?.AutocompleteService) return;
-        serviceRef.current = {
-          autocomplete: new window.google.maps.places.AutocompleteService(),
-          token: new window.google.maps.places.AutocompleteSessionToken(),
-        };
-      })
-      .catch(() => {
-        // Places unavailable — plain typing still works.
-      });
+    createAutocompleteSession().then((session) => {
+      if (!cancelled) sessionRef.current = session;
+    });
     return () => {
       cancelled = true;
     };
@@ -67,46 +56,26 @@ export function AddressAutocompleteInput({
   }, []);
 
   function fetchPredictions(input: string) {
-    const service = serviceRef.current;
-    if (!service || input.trim().length < 3) {
+    const session = sessionRef.current;
+    if (!session || input.trim().length < 3) {
       setPredictions([]);
       setOpen(false);
       return;
     }
-    // Houston bias matching the server geocoder — a soft influence, not a fence.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (service.autocomplete as any).getPlacePredictions(
-      {
-        input,
-        sessionToken: service.token,
-        types: ['address'],
-        componentRestrictions: { country: 'us' },
-        locationBias: {
-          west: -96.0,
-          south: 29.3,
-          east: -94.7,
-          north: 30.4,
-        },
-      },
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (results: any[] | null, status: string) => {
-        if (status !== 'OK' || !results) {
-          setPredictions([]);
-          setOpen(false);
-          return;
-        }
-        setPredictions(
-          results.slice(0, 5).map((result) => ({
-            placeId: result.place_id,
-            description: result.description,
-            mainText: result.structured_formatting?.main_text ?? result.description,
-            secondaryText: result.structured_formatting?.secondary_text ?? '',
-          })),
-        );
-        setActiveIndex(-1);
-        setOpen(true);
-      },
-    );
+    const seq = ++requestSeqRef.current;
+    session.fetch(input).then((results) => {
+      // Stale-response guard: a slower earlier request must never overwrite
+      // the suggestions for the text the user is actually looking at.
+      if (seq !== requestSeqRef.current) return;
+      if (!results || results.length === 0) {
+        setPredictions([]);
+        setOpen(false);
+        return;
+      }
+      setPredictions(results);
+      setActiveIndex(-1);
+      setOpen(true);
+    });
   }
 
   function handleChange(next: string) {
@@ -119,16 +88,13 @@ export function AddressAutocompleteInput({
     debounceRef.current = setTimeout(() => fetchPredictions(next), 300);
   }
 
-  function choose(prediction: Prediction) {
+  function choose(prediction: { description: string }) {
     suppressRef.current = true;
     onChange(prediction.description);
     setPredictions([]);
     setOpen(false);
-    // The chosen address ends the autocomplete session — a fresh token keeps
-    // billing correct if the user edits again.
-    if (serviceRef.current && window.google?.maps?.places?.AutocompleteSessionToken) {
-      serviceRef.current.token = new window.google.maps.places.AutocompleteSessionToken();
-    }
+    // End the billing session — the selection completes it.
+    sessionRef.current?.endSession();
   }
 
   return (
@@ -163,11 +129,11 @@ export function AddressAutocompleteInput({
         role="combobox"
         aria-expanded={open}
         aria-autocomplete="list"
-        aria-controls={open ? 'address-suggestions' : undefined}
+        aria-controls={open ? `address-suggestions-${id ?? 'default'}` : undefined}
       />
       {open && predictions.length > 0 ? (
         <ul
-          id="address-suggestions"
+          id={`address-suggestions-${id ?? 'default'}`}
           role="listbox"
           className="absolute z-30 mt-1 max-h-60 w-full overflow-y-auto rounded-md border border-border bg-card shadow-lg"
         >

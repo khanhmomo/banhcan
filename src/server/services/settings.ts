@@ -56,4 +56,10 @@ export async function setDeliveryOrigin(actor: Session, rawInput: unknown) {
     entityId: ORIGIN_KEY,
     changedFields: ['text', 'formattedAddress', 'lat', 'lng', 'placeId'],
   });
+  // Surfaced so the UI can warn when the address saved but could not be
+  // verified — an unverified origin blocks routing until it is fixed.
+  const routable = Boolean(
+    (doc.lat !== undefined && doc.lng !== undefined) || doc.placeId || doc.formattedAddress,
+  );
+  return { verified: snapshot.verified === true && routable, formattedAddress: doc.formattedAddress };
 }

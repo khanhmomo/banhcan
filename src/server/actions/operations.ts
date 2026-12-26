@@ -346,12 +346,14 @@ export async function exportBackupAction(): Promise<string> {
   return JSON.stringify(backup);
 }
 
-export async function setDeliveryOriginAction(input: unknown): Promise<ActionResult> {
+export async function setDeliveryOriginAction(
+  input: unknown,
+): Promise<ActionResult & { verified?: boolean }> {
   try {
     const actor = await requireSession();
-    await setDeliveryOrigin(actor, input);
+    const outcome = await setDeliveryOrigin(actor, input);
     refresh();
-    return { ok: true };
+    return { ok: true, verified: outcome?.verified };
   } catch (error) {
     return toErrorResult(error);
   }
