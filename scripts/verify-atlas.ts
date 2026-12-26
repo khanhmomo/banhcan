@@ -148,15 +148,7 @@ async function main() {
     creationIdempotencyKey: crypto.randomUUID(),
     businessDate,
     fulfillment: 'delivery' as const,
-    address: {
-      label: 'Home',
-      line1: '1 Verification Way',
-      unit: '',
-      city: 'Houston',
-      state: 'TX',
-      postalCode: '77000',
-      notes: '',
-    },
+    locationText: '1 Verification Way, Houston, TX 77000',
     deliveryInstructions: 'Verification delivery',
     customerNotes: '',
     items: [

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useMemo, useState, useTransition } from 'react';
+import { useEffect, useMemo, useState, useTransition } from 'react';
 import { Check, Maximize, Minimize, TriangleAlert, Undo2 } from 'lucide-react';
 
 import { PROTEIN_LABELS } from '@/lib/labels';
@@ -55,6 +55,14 @@ export function KitchenBoard({ units }: { units: KitchenUnit[] }) {
   const [pending, startTransition] = useTransition();
   const [filter, setFilter] = useState<'active' | 'pending' | 'progress' | 'ready'>('active');
   const [fullscreen, setFullscreen] = useState(false);
+
+  // Multi-device sync: the kitchen display is typically a shared screen while
+  // orders are entered on other devices. Poll like Driver Mode does — cheap
+  // server-component refresh, no client state is lost.
+  useEffect(() => {
+    const timer = setInterval(() => router.refresh(), 10000);
+    return () => clearInterval(timer);
+  }, [router]);
 
   function transition(orderId: string, itemId: string, target: string) {
     startTransition(async () => {

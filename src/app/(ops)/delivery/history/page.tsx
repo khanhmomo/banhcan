@@ -23,7 +23,11 @@ function elapsed(start: Date, end?: Date): string {
 }
 
 function timeOnly(date: Date): string {
-  return date.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+  return date.toLocaleTimeString('vi-VN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'America/Chicago',
+  });
 }
 
 export default async function TripHistoryPage({

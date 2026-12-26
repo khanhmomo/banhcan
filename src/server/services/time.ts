@@ -41,3 +41,16 @@ export function chicagoLocalToUtc(businessDate: string, localTime: string): Date
 
   return new Date(utcGuess);
 }
+
+/** Format a UTC instant as HH:mm in America/Chicago wall-clock time. */
+export function chicagoTimeHHmm(date: Date): string {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+  const hour = parts.find((part) => part.type === 'hour')?.value ?? '00';
+  const minute = parts.find((part) => part.type === 'minute')?.value ?? '00';
+  return `${hour}:${minute}`;
+}

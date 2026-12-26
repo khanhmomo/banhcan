@@ -64,7 +64,11 @@ await new Promise((resolve, reject) => {
   build.on('exit', (code) => (code === 0 ? resolve() : reject(new Error('build failed'))));
 });
 console.log('starting production server…');
-const server = spawn('npx', ['next', 'start', '-p', String(PORT)], { env, stdio: 'pipe' });
+const server = spawn('npx', ['next', 'start', '-p', String(PORT)], {
+  env,
+  stdio: 'pipe',
+  detached: true,
+});
 server.stdout.on(
   'data',
   (chunk) => process.env.E2E_DEBUG && process.stdout.write(`[server] ${chunk}`),
@@ -644,7 +648,14 @@ try {
   console.error(error);
 } finally {
   if (browser) await browser.close();
-  server.kill('SIGTERM');
+  // Kill the whole process group: npx spawns the Next server as a child, and
+  // killing only the parent leaves the server orphaned holding stdio pipes
+  // open — which hangs the runner forever on Linux CI.
+  try {
+    process.kill(-server.pid, 'SIGTERM');
+  } catch {
+    server.kill('SIGTERM');
+  }
   await replset.stop();
 }
 
@@ -654,3 +665,4 @@ if (failures.length) {
   process.exit(1);
 }
 console.log('\nE2E PASSED: authenticated end-to-end verification complete');
+process.exit(0);

@@ -938,7 +938,11 @@ function StopHistoryList({ finished }: { finished: StopData[] }) {
               <span className="ml-2 text-xs text-muted-foreground tabular-nums">
                 {stop.orderNumber}
                 {stop.completedAt
-                  ? ` · ${new Date(stop.completedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`
+                  ? ` · ${new Date(stop.completedAt).toLocaleTimeString('vi-VN', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      timeZone: 'America/Chicago',
+                    })}`
                   : ''}
               </span>
               {stop.exceptionReason ? (

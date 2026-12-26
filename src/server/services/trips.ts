@@ -25,6 +25,7 @@ import {
 } from '@/server/services/payments';
 import { getDeliveryOrigin } from '@/server/services/settings';
 import { objectIdSchema } from '@/server/services/validation';
+import { chicagoTimeHHmm } from '@/server/services/time';
 
 /** Estimated time spent at each delivery stop, for ETA calculations. */
 const SERVICE_SECONDS_PER_STOP = 300;
@@ -193,7 +194,8 @@ function buildProposal(
     if (eta && order.requestedWindow?.endLocal) {
       const [hours, minutes] = order.requestedWindow.endLocal.split(':').map(Number);
       const endMinutes = hours * 60 + minutes;
-      const etaMinutes = eta.getHours() * 60 + eta.getMinutes();
+      const [etaHours, etaMins] = chicagoTimeHHmm(eta).split(':').map(Number);
+      const etaMinutes = etaHours * 60 + etaMins;
       // ETA is computed in server-local terms; both are approximate — warn
       // only when clearly past the requested window end.
       if (etaMinutes > endMinutes + 15) {
@@ -225,9 +227,7 @@ function buildProposal(
       windowEnd: order.requestedWindow?.endLocal,
       legDistanceMeters: leg?.distanceMeters,
       legDurationSeconds: leg?.durationSeconds,
-      etaLocal: eta
-        ? `${String(eta.getHours()).padStart(2, '0')}:${String(eta.getMinutes()).padStart(2, '0')}`
-        : undefined,
+      etaLocal: eta ? chicagoTimeHHmm(eta) : undefined,
       windowWarning,
       ...(index === -1 ? {} : {}),
     };
