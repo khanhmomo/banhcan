@@ -69,11 +69,16 @@
   html {
     min-width: 320px;
     background: var(--background);
+    /* No document-level rubber-band: when the dedicated content scroller
+       reaches its boundary, the overscroll must not chain into the body and
+       bounce the fixed header/bottom navigation with it. */
+    overscroll-behavior: none;
   }
 
   body {
     min-height: 100dvh;
     margin: 0;
+    overscroll-behavior: none;
     background: var(--background);
     color: var(--foreground);
     text-rendering: optimizeLegibility;

@@ -199,7 +199,7 @@ export function AppShell({
           ref={scrollRef}
           className={cn(
             'flex min-h-0 min-w-0 flex-1 flex-col',
-            driverMode ? 'overflow-hidden' : 'overflow-y-auto',
+            driverMode ? 'overflow-hidden' : 'overflow-y-auto overscroll-contain',
           )}
         >
           {driverMode ? (
