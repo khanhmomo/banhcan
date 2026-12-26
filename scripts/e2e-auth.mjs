@@ -454,7 +454,10 @@ try {
   );
 
   // re-plan and re-start a fresh trip with the same order
-  await page.getByRole('button', { name: /Lên lộ trình/ }).first().click();
+  await page
+    .getByRole('button', { name: /Lên lộ trình/ })
+    .first()
+    .click();
   await page.waitForURL(/\/delivery\/plan/, { timeout: 60000 });
   await page.waitForTimeout(2500);
   await page.getByRole('button', { name: 'Bắt đầu chuyến giao' }).click();
@@ -467,6 +470,7 @@ try {
   for (let stop = 0; stop < 6; stop += 1) {
     const returning = await page
       .getByText('Đã giao hết đơn. Quay về điểm xuất phát.')
+      .first()
       .isVisible()
       .catch(() => false);
     if (returning) break;
@@ -483,7 +487,10 @@ try {
     }
     await page.waitForTimeout(2500);
   }
-  await page.getByText('Đã giao hết đơn. Quay về điểm xuất phát.').waitFor({ timeout: 60000 });
+  await page
+    .getByText('Đã giao hết đơn. Quay về điểm xuất phát.')
+    .first()
+    .waitFor({ timeout: 60000 });
   check(true, 'returning state appears after final stop completed');
 
   // end the trip explicitly
@@ -542,8 +549,13 @@ try {
   await page.goto(`${BASE}/settings/data`);
   await page.getByText('Chuyến giao đã xóa').first().waitFor({ timeout: 60000 });
   await page.waitForTimeout(1200);
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/ui-desktop-data-management.png`, fullPage: true });
-  const tripTrashRestore = page.locator('section:has-text("Chuyến giao đã xóa") button:has-text("Khôi phục")').first();
+  await page.screenshot({
+    path: `${SCREENSHOT_DIR}/ui-desktop-data-management.png`,
+    fullPage: true,
+  });
+  const tripTrashRestore = page
+    .locator('section:has-text("Chuyến giao đã xóa") button:has-text("Khôi phục")')
+    .first();
   await tripTrashRestore.click();
   await page.waitForTimeout(1500);
   await page.goto(`${BASE}/delivery/history`);
@@ -564,17 +576,28 @@ try {
   await page.waitForTimeout(1500);
   await page.goto(`${BASE}/settings/data`);
   await page.waitForTimeout(1200);
-  const tripTrashCheckbox = page.locator('section:has-text("Chuyến giao đã xóa") li input[type="checkbox"]').first();
+  const tripTrashCheckbox = page
+    .locator('section:has-text("Chuyến giao đã xóa") li input[type="checkbox"]')
+    .first();
   await tripTrashCheckbox.check();
-  await page.locator('section:has-text("Chuyến giao đã xóa") button:has-text("Xóa vĩnh viễn")').first().click();
+  await page
+    .locator('section:has-text("Chuyến giao đã xóa") button:has-text("Xóa vĩnh viễn")')
+    .first()
+    .click();
   await page.waitForTimeout(800);
   await page.getByLabel('XÓA VĨNH VIỄN').fill('XÓA VĨNH VIỄN');
-  await page.locator('section:has-text("Chuyến giao đã xóa") button:has-text("Xóa vĩnh viễn")').last().click();
+  await page
+    .locator('section:has-text("Chuyến giao đã xóa") button:has-text("Xóa vĩnh viễn")')
+    .last()
+    .click();
   await page.waitForTimeout(1500);
   await page.goto(tripOrderUrl);
   await page.waitForTimeout(1500);
   const orderAfterTripDelete = await page.locator('main').innerText();
-  check(/Đã giao/.test(orderAfterTripDelete), 'order stays delivered after trip permanent deletion');
+  check(
+    /Đã giao/.test(orderAfterTripDelete),
+    'order stays delivered after trip permanent deletion',
+  );
 
   console.log('8a. session persists across navigation and logout works');
   await page.goto(`${BASE}/reports`);

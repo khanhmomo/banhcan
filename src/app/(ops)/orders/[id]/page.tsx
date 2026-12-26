@@ -26,6 +26,7 @@ import { ServiceError } from '@/server/services/errors';
 import { getOrder } from '@/server/services/orders';
 import { listPaymentsForOrder, netPaymentCents, orderTotalCents } from '@/server/services/payments';
 import { isRoutable } from '@/server/services/locations';
+import { displayLocationText } from '@/lib/location-display';
 
 export const metadata: Metadata = { title: vi.orderDetail.title };
 export const dynamic = 'force-dynamic';
@@ -146,7 +147,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <MapPin className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                       <p className="min-w-0 text-sm font-medium break-words">
-                        {order.locationSnapshot.text}
+                        {displayLocationText(order.locationSnapshot)}
                         {order.locationSnapshot.unit ? (
                           <span className="text-muted-foreground">
                             {' '}

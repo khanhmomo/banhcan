@@ -20,6 +20,7 @@ import { getActiveTrip } from '@/server/services/trips';
 import { getDeliveryOrigin } from '@/server/services/settings';
 import { tripEligible } from '@/server/services/trips';
 import { isRoutable } from '@/server/services/locations';
+import { displayLocationText } from '@/lib/location-display';
 
 export const metadata: Metadata = { title: vi.delivery.title };
 export const dynamic = 'force-dynamic';
@@ -39,7 +40,7 @@ function toPlannerRow(row: Row): PlannerRow {
     orderNumber: row.order.orderNumber,
     customerName: row.order.customerSnapshot.displayName,
     phone: row.order.customerSnapshot.phoneE164,
-    locationText: location?.formattedAddress ?? location?.text ?? '',
+    locationText: location ? displayLocationText(location) : '',
     unit: location?.unit,
     windowStart: row.order.requestedWindow?.startLocal,
     windowEnd: row.order.requestedWindow?.endLocal,
@@ -102,7 +103,7 @@ function SimpleRow({ row, tone }: { row: Row; tone?: 'success' | 'muted' }) {
                 <MapPin className="size-3.5 shrink-0" aria-hidden />
               )}
               <span className="truncate">
-                {location.text}
+                {displayLocationText(location)}
                 {location.unit ? ` · ${location.unit}` : ''}
                 {needsAddress ? ` — ${vi.location.shortWarning.toLowerCase()}` : ''}
               </span>
@@ -240,9 +241,7 @@ export default async function DeliveryPage({
         >
           <Truck className="size-6 shrink-0 text-primary" aria-hidden />
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-bold text-foreground">
-              {vi.trips.activeTrip}
-            </p>
+            <p className="text-sm font-bold text-foreground">{vi.trips.activeTrip}</p>
             <p className="text-xs text-muted-foreground">
               {vi.trips.progress(
                 activeTrip.stops.filter((stop) => stop.status === 'delivered').length,
@@ -355,7 +354,6 @@ export default async function DeliveryPage({
               ))}
             </div>
           </Section>
-
         </div>
       )}
 

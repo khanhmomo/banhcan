@@ -20,7 +20,8 @@
     "test:e2e": "node scripts/e2e-auth.mjs",
     "migrate": "tsx scripts/migrate-db.ts",
     "test:visual": "node scripts/visual-qa.mjs",
-    "verify:atlas": "tsx --tsconfig tests/tsconfig.json scripts/verify-atlas.ts"
+    "verify:atlas": "tsx --tsconfig tests/tsconfig.json scripts/verify-atlas.ts",
+    "test:mobile": "node scripts/mobile-qa.mjs"
   },
   "dependencies": {
     "@radix-ui/react-slot": "1.5.3",

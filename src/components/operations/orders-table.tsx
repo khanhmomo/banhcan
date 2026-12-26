@@ -6,10 +6,7 @@ import { useMemo, useState, useTransition } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, MapPin, Search } from 'lucide-react';
 
 import { formatCents } from '@/lib/money';
-import {
-  deleteOrdersAction,
-  previewDeleteOrdersAction,
-} from '@/server/actions/operations';
+import { deleteOrdersAction, previewDeleteOrdersAction } from '@/server/actions/operations';
 import type { DeletePreview } from '@/server/services/deletion';
 import { vi } from '@/lib/vi';
 import { cn } from '@/lib/utils';
@@ -209,9 +206,7 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
   }
 
   const filtersActive =
-    query.trim() !== '' ||
-    paymentFilter !== 'all' ||
-    fulfillmentFilter !== 'all';
+    query.trim() !== '' || paymentFilter !== 'all' || fulfillmentFilter !== 'all';
 
   function resetFilters() {
     setQuery('');
@@ -526,7 +521,7 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
                 checked={selected.has(row.id)}
                 onChange={() => toggleSelect(row.id)}
                 aria-label={`${vi.orders.selectAll} ${row.orderNumber}`}
-                className="size-4 shrink-0 accent-primary"
+                className="size-5 shrink-0 accent-primary"
               />
               <Link
                 href={`/orders/${row.id}`}

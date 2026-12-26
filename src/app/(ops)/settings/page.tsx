@@ -8,6 +8,7 @@ import { vi } from '@/lib/vi';
 import { requireSession } from '@/server/session';
 import { getDeliveryOrigin } from '@/server/services/settings';
 import { getServerEnv } from '@/lib/env';
+import { displayLocationText } from '@/lib/location-display';
 
 export const metadata: Metadata = { title: vi.pwa.settingsTitle };
 export const dynamic = 'force-dynamic';
@@ -19,7 +20,7 @@ export default async function SettingsPage() {
     <div>
       <PageHeader title={vi.pwa.settingsTitle} />
       <div className="grid max-w-xl gap-4">
-        <OriginPanel current={origin?.formattedAddress ?? origin?.text ?? null} />
+        <OriginPanel current={origin ? displayLocationText(origin) : null} />
         <InstallPanel />
         <Link
           href="/settings/data"

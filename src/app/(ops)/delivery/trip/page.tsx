@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
-import { PageHeader } from '@/components/operations/page-header';
 import { ActiveTrip } from '@/components/operations/active-trip';
 import { vi } from '@/lib/vi';
 import { requireSession } from '@/server/session';
@@ -17,9 +16,8 @@ export default async function ActiveTripPage() {
   const trip = await getActiveTrip();
   if (!trip) {
     return (
-      <div>
-        <PageHeader title={vi.trips.activeTrip} />
-        <div className="rounded-lg border border-border bg-card px-4 py-10 text-center">
+      <div className="grid min-h-0 flex-1 place-items-center px-4">
+        <div className="rounded-lg border border-border bg-card px-6 py-10 text-center">
           <p className="text-sm text-muted-foreground">{vi.trips.noActiveTrip}</p>
           <Link
             href="/delivery"
@@ -113,10 +111,5 @@ export default async function ActiveTripPage() {
     }),
   };
 
-  return (
-    <div>
-      <PageHeader title={`${vi.trips.tripNumber} ${trip.tripNumber}`} />
-      <ActiveTrip trip={serialized} />
-    </div>
-  );
+  return <ActiveTrip trip={serialized} />;
 }

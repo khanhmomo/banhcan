@@ -152,7 +152,7 @@ export function TripPlanner({
       })}
 
       {/* planning summary + action */}
-      <div className="sticky bottom-20 z-10 mt-1 rounded-lg border border-primary/40 bg-card px-4 py-3 shadow-lg md:bottom-4">
+      <div className="sticky bottom-4 z-10 mt-1 rounded-lg border border-primary/40 bg-card px-4 py-3 shadow-lg md:bottom-4">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
           <span className="font-semibold text-foreground">
             {vi.trips.selectedSummary(chosen.length)}

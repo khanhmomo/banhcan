@@ -9,6 +9,7 @@ import { getServerEnv } from '@/lib/env';
 import { ConfigurationNotice } from '@/components/operations/configuration-notice';
 import { formatDateTime } from '@/lib/labels';
 import { vi } from '@/lib/vi';
+import { displayLocationText } from '@/lib/location-display';
 import { requireSession } from '@/server/session';
 import { getLocation } from '@/server/services/locations';
 import { ServiceError } from '@/server/services/errors';
@@ -29,7 +30,14 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
   }
 
   const rows: Array<[string, string | undefined]> = [
-    [vi.locationsPage.addressText, location.originalText],
+    [
+      vi.locationsPage.addressText,
+      displayLocationText({
+        text: location.originalText,
+        formattedAddress: location.formattedAddress,
+        googleMapsUrl: location.googleMapsUrl,
+      }),
+    ],
     [vi.locationsPage.formattedAddress, location.formattedAddress],
     [
       vi.locationsPage.aliasesLabel,

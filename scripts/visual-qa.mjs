@@ -143,7 +143,11 @@ try {
   const qaPage = await mobile.newPage();
   await qaPage.goto(`${BASE}/orders`, { waitUntil: 'networkidle' });
   await qaPage.waitForTimeout(1000);
-  await qaPage.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await qaPage.evaluate(() => {
+    const main = document.querySelector('main');
+    if (main) main.scrollTo(0, main.scrollHeight);
+    window.scrollTo(0, document.body.scrollHeight);
+  });
   await qaPage.waitForTimeout(800);
   const obstruction = await qaPage.evaluate(() => {
     const rows = [...document.querySelectorAll('main a')].filter((el) =>
@@ -152,11 +156,12 @@ try {
     const last = rows.at(-1);
     if (!last) return { ok: false, reason: 'no order rows found' };
     const rect = last.getBoundingClientRect();
-    // Language-independent: the mobile bottom nav is the fixed-position nav.
-    const navs = [...document.querySelectorAll('nav')];
-    const nav = navs.find(
-      (el) => getComputedStyle(el).position === 'fixed' && el.getBoundingClientRect().height > 0,
+    // Language-independent: the mobile bottom nav is the visible nav at the
+    // bottom half of the viewport (in-flow in the constrained shell layout).
+    const navs = [...document.querySelectorAll('nav')].filter(
+      (el) => el.getBoundingClientRect().height > 0 && el.closest('aside') == null,
     );
+    const nav = navs.find((el) => el.getBoundingClientRect().top > window.innerHeight / 2);
     const navTop = nav ? nav.getBoundingClientRect().top : window.innerHeight;
     return {
       ok: rect.bottom <= navTop + 1,

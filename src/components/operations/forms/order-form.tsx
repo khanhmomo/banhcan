@@ -29,21 +29,6 @@ import { Button } from '@/components/ui/button';
 import { LocationInput } from '@/components/operations/forms/location-input';
 import { Input } from '@/components/ui/input';
 
-function useKeyboardOpen() {
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.visualViewport) return;
-    const viewport = window.visualViewport;
-    const baseline = viewport.height;
-    function onResize() {
-      setOpen(viewport.height < baseline * 0.75);
-    }
-    viewport.addEventListener('resize', onResize);
-    return () => viewport.removeEventListener('resize', onResize);
-  }, []);
-  return open;
-}
-
 type ItemDraft = {
   key: string;
   itemId?: string;
@@ -269,7 +254,7 @@ export function OrderForm({
         items,
         fee,
         discount,
-          depositEnabled,
+        depositEnabled,
         depositAmount,
         depositMethod,
         detailsOpen,
@@ -417,7 +402,7 @@ export function OrderForm({
         })),
         feeCents: dollarsToCents(fee),
         discountCents: dollarsToCents(discount),
-        };
+      };
       if (fulfillment === 'delivery') {
         payload.locationText = location.text;
         if (location.locationId) payload.locationId = location.locationId;
@@ -458,8 +443,6 @@ export function OrderForm({
       router.refresh();
     });
   }
-
-  const keyboardOpen = useKeyboardOpen();
 
   const customerReady =
     mode === 'edit'
@@ -1070,7 +1053,6 @@ export function OrderForm({
       <div
         className={cn(
           'fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card px-4 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] lg:hidden',
-          keyboardOpen && 'hidden',
         )}
       >
         <Button

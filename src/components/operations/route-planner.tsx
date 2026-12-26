@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { ArrowDown, ArrowUp, MapPin, TriangleAlert, X } from 'lucide-react';
 
 import { formatCents } from '@/lib/money';
+import { displayLocationText } from '@/lib/location-display';
 import { vi } from '@/lib/vi';
 import { planTripAction, startTripAction } from '@/server/actions/operations';
 import type { TripProposal } from '@/server/services/trips';
@@ -220,7 +221,11 @@ export function RoutePlanner({
                   <p className="mt-0.5 flex items-start gap-1 text-xs text-muted-foreground">
                     <MapPin className="mt-0.5 size-3 shrink-0" aria-hidden />
                     <span className="min-w-0">
-                      {stop.formattedAddress ?? stop.addressText}
+                      {displayLocationText({
+                        text: stop.addressText,
+                        formattedAddress: stop.formattedAddress,
+                        googleMapsUrl: stop.googleMapsUrl,
+                      })}
                       {stop.unit ? ` · ${stop.unit}` : ''}
                     </span>
                   </p>
@@ -263,7 +268,7 @@ export function RoutePlanner({
                     aria-label={vi.trips.moveUp}
                     disabled={index === 0 || loading}
                     onClick={() => move(index, -1)}
-                    className="rounded-md border border-border p-1.5 text-muted-foreground transition-colors hover:bg-accent disabled:opacity-30"
+                    className="rounded-md border border-border p-2.5 text-muted-foreground transition-colors hover:bg-accent disabled:opacity-30"
                   >
                     <ArrowUp className="size-4" aria-hidden />
                   </button>
@@ -272,7 +277,7 @@ export function RoutePlanner({
                     aria-label={vi.trips.moveDown}
                     disabled={index === proposal.stops.length - 1 || loading}
                     onClick={() => move(index, 1)}
-                    className="rounded-md border border-border p-1.5 text-muted-foreground transition-colors hover:bg-accent disabled:opacity-30"
+                    className="rounded-md border border-border p-2.5 text-muted-foreground transition-colors hover:bg-accent disabled:opacity-30"
                   >
                     <ArrowDown className="size-4" aria-hidden />
                   </button>
@@ -281,7 +286,7 @@ export function RoutePlanner({
                     aria-label={vi.trips.removeFromTrip}
                     disabled={loading}
                     onClick={() => remove(stop.orderId)}
-                    className="rounded-md border border-border p-1.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-30"
+                    className="rounded-md border border-border p-2.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-30"
                   >
                     <X className="size-4" aria-hidden />
                   </button>
@@ -327,7 +332,7 @@ export function RoutePlanner({
           </div>
 
           {/* actions */}
-          <div className="sticky bottom-20 z-10 flex flex-col gap-2 rounded-lg border border-primary/40 bg-card p-3 shadow-lg md:bottom-4 sm:flex-row">
+          <div className="sticky bottom-4 z-10 flex flex-col gap-2 rounded-lg border border-primary/40 bg-card p-3 shadow-lg md:bottom-4 sm:flex-row">
             <button
               type="button"
               disabled={loading}

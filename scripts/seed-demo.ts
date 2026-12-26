@@ -162,6 +162,11 @@ const customersData = [
       },
     ],
   },
+  {
+    displayName: 'Nguyễn Thị Thuỷ Tiên Trần Văn Hoàng Nam',
+    phone: '7135550111',
+    addresses: [],
+  },
 ];
 
 type ItemSpec = {
@@ -482,6 +487,43 @@ const specs: OrderSpec[] = [
     windowStart: '13:00',
     windowEnd: '13:30',
     instructions: 'Call when close',
+  },
+
+  // Mobile stress cases: raw pasted Google Maps URLs (long unbroken strings),
+  // very long Vietnamese names/instructions, and many-portion orders. These
+  // are the inputs that historically broke the mobile viewport.
+  {
+    customer: 10,
+    items: [tray(), portion({ note: 'Ít béo, nhiều hành lá, nước mắm riêng' })],
+    paidRatio: 0,
+    packedCount: 2,
+    locationText:
+      'https://www.google.com/maps/place/10900+Scarsdale+Blvd,+Houston,+TX+77089/@29.5931234,-95.2345678,17z/data=!3m1!4b1!4m5!3m4!1s0x864093cafe123456:0xabcdef1234567890!8m2!3d29.5931234!4d-95.2323791?entry=ttu',
+    windowStart: '11:30',
+    windowEnd: '12:00',
+    instructions:
+      'Gọi trước khi đến 10 phút giúp chị. Cổng sắt màu xanh bên phải, nhà cuối hẻm, để bánh trên bàn đá trước cửa nếu không ai ra nhận, chụp hình gửi qua tin nhắn giúp chị nha.',
+  },
+  {
+    customer: 10,
+    items: [
+      portion({ note: 'Không hành' }),
+      portion({
+        note: 'Không tôm — dị ứng tôm, tuyệt đối không dùng chung dầu',
+        allergyFlag: true,
+        proteinOption: 'no_shrimp',
+      }),
+      portion({ note: 'Thêm nước mắm' }),
+      portion(),
+      portion(),
+      portion({ note: 'Chín giòn hơn bình thường một chút' }),
+    ],
+    paidRatio: 0,
+    packedCount: 6,
+    locationText: 'https://maps.app.goo.gl/aBcDeFgHiJkLmNoPq',
+    windowStart: '12:00',
+    windowEnd: '12:30',
+    instructions: 'Nhà trong khu chung cư, gọi khi tới cổng.',
   },
 ];
 

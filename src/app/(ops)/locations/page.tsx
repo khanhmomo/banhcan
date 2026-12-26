@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { getServerEnv } from '@/lib/env';
 import { vi } from '@/lib/vi';
+import { displayLocationText } from '@/lib/location-display';
 import { requireSession } from '@/server/session';
 import { listLocations } from '@/server/services/locations';
 
@@ -91,7 +92,11 @@ export default async function LocationsPage({
                   ) : null}
                 </p>
                 <p className="truncate text-xs text-muted-foreground">
-                  {location.formattedAddress ?? location.originalText}
+                  {displayLocationText({
+                    text: location.originalText,
+                    formattedAddress: location.formattedAddress,
+                    googleMapsUrl: location.googleMapsUrl,
+                  })}
                   {location.aliases.length
                     ? ` · ${vi.locationsPage.alsoKnownAs} ${location.aliases.join(', ')}`
                     : ''}
