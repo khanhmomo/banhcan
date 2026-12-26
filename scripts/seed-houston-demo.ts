@@ -36,7 +36,12 @@ const demo = [
     customer: { displayName: 'Cô Lan (Demo)', phone: '7135559901' },
     address: '10720 Bellaire Blvd, Houston, TX 77072',
     items: [
-      { productSku: 'TRAY' as const, proteinOption: 'regular' as const, note: '', allergyFlag: false },
+      {
+        productSku: 'TRAY' as const,
+        proteinOption: 'regular' as const,
+        note: '',
+        allergyFlag: false,
+      },
     ],
     windowStart: '11:30',
     windowEnd: '12:30',
@@ -48,7 +53,12 @@ const demo = [
     customer: { displayName: 'Anh Tuấn (Demo)', phone: '8325559902' },
     address: '1000 Main St, Houston, TX 77002',
     items: [
-      { productSku: 'TRAY' as const, proteinOption: 'regular' as const, note: '', allergyFlag: false },
+      {
+        productSku: 'TRAY' as const,
+        proteinOption: 'regular' as const,
+        note: '',
+        allergyFlag: false,
+      },
       {
         productSku: 'INDIVIDUAL' as const,
         proteinOption: 'no_shrimp' as const,
@@ -66,8 +76,18 @@ const demo = [
     customer: { displayName: 'Chị Hương (Demo)', phone: '2815559903' },
     address: '6100 Main St, Houston, TX 77005',
     items: [
-      { productSku: 'INDIVIDUAL' as const, proteinOption: 'regular' as const, note: '', allergyFlag: false },
-      { productSku: 'INDIVIDUAL' as const, proteinOption: 'regular' as const, note: 'Nhiều hành lá', allergyFlag: false },
+      {
+        productSku: 'INDIVIDUAL' as const,
+        proteinOption: 'regular' as const,
+        note: '',
+        allergyFlag: false,
+      },
+      {
+        productSku: 'INDIVIDUAL' as const,
+        proteinOption: 'regular' as const,
+        note: 'Nhiều hành lá',
+        allergyFlag: false,
+      },
     ],
     windowStart: '12:30',
     windowEnd: '13:30',
@@ -79,7 +99,12 @@ const demo = [
     customer: { displayName: 'Chú Đức (Demo)', phone: '3465559904' },
     address: '8400 Kirby Dr, Houston, TX 77054',
     items: [
-      { productSku: 'TRAY' as const, proteinOption: 'regular' as const, note: '', allergyFlag: false },
+      {
+        productSku: 'TRAY' as const,
+        proteinOption: 'regular' as const,
+        note: '',
+        allergyFlag: false,
+      },
     ],
     windowStart: '13:00',
     windowEnd: '14:00',
@@ -91,7 +116,12 @@ const demo = [
     customer: { displayName: 'Bác Sáu (Demo)', phone: '7135559905' },
     address: '2600 Louisiana St, Houston, TX 77006',
     items: [
-      { productSku: 'TRAY' as const, proteinOption: 'regular' as const, note: '', allergyFlag: false },
+      {
+        productSku: 'TRAY' as const,
+        proteinOption: 'regular' as const,
+        note: '',
+        allergyFlag: false,
+      },
       {
         productSku: 'INDIVIDUAL' as const,
         proteinOption: 'beef_only' as const,

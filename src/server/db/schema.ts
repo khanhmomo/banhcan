@@ -401,14 +401,12 @@ export async function migrateDatabase(db: Db) {
   // Data migration: remove the retired test-order classification. Records are
   // never deleted — previously classified orders simply become normal orders
   // and contribute to reports like any other. Idempotent.
-  await db.collection('orders').updateMany(
-    { isTest: { $exists: true } },
-    { $unset: { isTest: '' } },
-  );
-  await db.collection('trips').updateMany(
-    { isTest: { $exists: true } },
-    { $unset: { isTest: '' } },
-  );
+  await db
+    .collection('orders')
+    .updateMany({ isTest: { $exists: true } }, { $unset: { isTest: '' } });
+  await db
+    .collection('trips')
+    .updateMany({ isTest: { $exists: true } }, { $unset: { isTest: '' } });
 
   const now = new Date();
   await Promise.all([

@@ -361,9 +361,7 @@ function TripTrashSection({ rows }: { rows: TripTrashRow[] }) {
                   <div className="flex flex-wrap items-baseline gap-x-2">
                     <span className="text-sm font-medium text-foreground">{row.tripNumber}</span>
                     <span className="text-xs text-muted-foreground">
-                      {row.status === 'canceled'
-                        ? vi.trips.canceledBadge
-                        : vi.trips.closedBadge}
+                      {row.status === 'canceled' ? vi.trips.canceledBadge : vi.trips.closedBadge}
                     </span>
                   </div>
                   <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">

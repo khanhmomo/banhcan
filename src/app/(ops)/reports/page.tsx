@@ -50,10 +50,7 @@ export default async function ReportsPage({
 
   return (
     <div>
-      <PageHeader
-        title={vi.reports.title}
-        actions={<DateNav />}
-      />
+      <PageHeader title={vi.reports.title} actions={<DateNav />} />
       {/* Primary financial figures — explicit definitions and scopes */}
       <div className="mb-4 grid grid-cols-1 divide-y divide-border overflow-hidden rounded-lg border border-border bg-card sm:grid-cols-3 sm:divide-x sm:divide-y-0">
         <div className="px-4 py-3.5">

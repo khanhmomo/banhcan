@@ -146,19 +146,29 @@ before(async () => {
   process.env.ACCESS_PASSCODE = 'integration-passcode';
   process.env.ROUTING_PROVIDER = 'fake';
 
-  const [schema, customers, orders, payments, kitchenSvc, deletion, trips, reports, settings, mongodb] =
-    await Promise.all([
-      import('../../src/server/db/schema.ts'),
-      import('../../src/server/services/customers.ts'),
-      import('../../src/server/services/orders.ts'),
-      import('../../src/server/services/payments.ts'),
-      import('../../src/server/services/kitchen.ts'),
-      import('../../src/server/services/deletion.ts'),
-      import('../../src/server/services/trips.ts'),
-      import('../../src/server/services/reports.ts'),
-      import('../../src/server/services/settings.ts'),
-      import('mongodb'),
-    ]);
+  const [
+    schema,
+    customers,
+    orders,
+    payments,
+    kitchenSvc,
+    deletion,
+    trips,
+    reports,
+    settings,
+    mongodb,
+  ] = await Promise.all([
+    import('../../src/server/db/schema.ts'),
+    import('../../src/server/services/customers.ts'),
+    import('../../src/server/services/orders.ts'),
+    import('../../src/server/services/payments.ts'),
+    import('../../src/server/services/kitchen.ts'),
+    import('../../src/server/services/deletion.ts'),
+    import('../../src/server/services/trips.ts'),
+    import('../../src/server/services/reports.ts'),
+    import('../../src/server/services/settings.ts'),
+    import('mongodb'),
+  ]);
   services = {
     migrateDatabase: schema.migrateDatabase,
     createCustomer: customers.createCustomer,

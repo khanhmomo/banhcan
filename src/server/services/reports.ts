@@ -13,7 +13,6 @@ import {
 } from '@/server/services/payments';
 import { chicagoLocalToUtc } from '@/server/services/time';
 
-
 /**
  * Reports derive every value live from underlying orders and payment events.
  * Eligibility rules: soft-deleted orders (and events belonging to them, or to
@@ -21,9 +20,7 @@ import { chicagoLocalToUtc } from '@/server/services/time';
  * deleting or restoring an order recalculates every report automatically —
  * including payments recorded on dates different from the order date.
  */
-function orderEligibleForReports(
-  order: Pick<OrderDocument, 'deletedAt'> | undefined,
-) {
+function orderEligibleForReports(order: Pick<OrderDocument, 'deletedAt'> | undefined) {
   if (!order) return false; // permanently deleted or unknown order
   if (order.deletedAt) return false;
   return true;
@@ -42,9 +39,7 @@ async function filterEligibleEvents(
     .find({ _id: { $in: orderIds } }, { projection: { deletedAt: 1 } })
     .toArray();
   const byId = new Map(orders.map((order) => [order._id.toString(), order]));
-  return events.filter((event) =>
-    orderEligibleForReports(byId.get(event.orderId.toString())),
-  );
+  return events.filter((event) => orderEligibleForReports(byId.get(event.orderId.toString())));
 }
 
 function addDays(businessDate: string, days: number) {
@@ -55,9 +50,7 @@ function addDays(businessDate: string, days: number) {
 
 export async function dailyReport(businessDate: string) {
   const rows = await listOrdersWithPayments(businessDate);
-  const active = rows.filter(
-    (row) => row.order.state !== 'canceled',
-  );
+  const active = rows.filter((row) => row.order.state !== 'canceled');
   const bookedCents = active.reduce((sum, row) => sum + row.totalCents, 0);
   const outstandingCents = active.reduce((sum, row) => sum + Math.max(row.balanceCents, 0), 0);
   const portions = active.reduce(
@@ -89,9 +82,7 @@ export async function dailyReport(businessDate: string) {
     else refundsByMethod[event.method] += event.cents;
   }
 
-  const canceledCount = rows.filter(
-    (row) => row.order.state === 'canceled',
-  ).length;
+  const canceledCount = rows.filter((row) => row.order.state === 'canceled').length;
   return {
     orderCount: active.length,
     canceledCount,
@@ -106,10 +97,7 @@ export async function dailyReport(businessDate: string) {
   };
 }
 
-export async function receiptsTrend(
-  endBusinessDate: string,
-  days = 7,
-) {
+export async function receiptsTrend(endBusinessDate: string, days = 7) {
   const startUtc = chicagoLocalToUtc(addDays(endBusinessDate, -(days - 1)), '00:00');
   const endUtc = chicagoLocalToUtc(addDays(endBusinessDate, 1), '00:00');
   const rawEvents = await (

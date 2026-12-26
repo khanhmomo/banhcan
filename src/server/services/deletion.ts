@@ -156,10 +156,7 @@ export async function deleteOrders(actor: Session, rawIds: unknown) {
         // Safely resolve a live-trip association before deletion.
         let stopCanceled = false;
         if (order.tripId) {
-          const trip = await tripsCollection(db).findOne(
-            { _id: order.tripId },
-            { session },
-          );
+          const trip = await tripsCollection(db).findOne({ _id: order.tripId }, { session });
           if (
             trip &&
             !trip.deletedAt &&
@@ -184,8 +181,7 @@ export async function deleteOrders(actor: Session, rawIds: unknown) {
                   : candidate,
               );
               const unresolved = stops.filter(
-                (candidate) =>
-                  candidate.status === 'pending' || candidate.status === 'skipped',
+                (candidate) => candidate.status === 'pending' || candidate.status === 'skipped',
               ).length;
               await tripsCollection(db).updateOne(
                 { _id: trip._id, version: trip.version },

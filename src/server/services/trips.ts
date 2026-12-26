@@ -532,7 +532,7 @@ export async function startTrip(actor: Session, rawInput: unknown) {
         businessDate: input.businessDate,
         status: 'active',
         activeKey: 'active',
-            originSnapshot: input.origin,
+        originSnapshot: input.origin,
         stops,
         routeMetadata: {
           provider: input.routeMetadata.provider,
@@ -1227,9 +1227,7 @@ export async function deleteTrips(actor: Session, rawIds: unknown) {
     .find({ _id: { $in: ids.map((id) => new ObjectId(id)) } })
     .toArray();
   if (trips.length !== ids.length) throw notFound('Some trips were not found');
-  const live = trips.filter(
-    (trip) => trip.status === 'active' || trip.status === 'returning',
-  );
+  const live = trips.filter((trip) => trip.status === 'active' || trip.status === 'returning');
   if (live.length > 0) {
     throw conflict('Active trips must be canceled or ended before deletion');
   }

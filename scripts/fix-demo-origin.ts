@@ -22,5 +22,7 @@ await settingsSvc.setDeliveryOrigin(
   { text: 'https://www.google.com/maps/place/11700+Bellaire+Blvd/@29.7038,-95.5677,17z' },
 );
 const origin = await settingsSvc.getDeliveryOrigin();
-console.log(`origin: verified lat=${origin?.lat} lng=${origin?.lng} url=${origin?.googleMapsUrl?.slice(0, 60)}`);
+console.log(
+  `origin: verified lat=${origin?.lat} lng=${origin?.lng} url=${origin?.googleMapsUrl?.slice(0, 60)}`,
+);
 process.exit(0);

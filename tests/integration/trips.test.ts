@@ -211,7 +211,6 @@ test('eligibility: unresolved, unpacked, pickup, and deleted orders are rejected
   await assert.rejects(planFor([pickupId]), /not eligible/);
   await services.deleteOrders(driver, [pickupId]);
   await services.deleteOrders(driver, [unresolvedId]);
-
 });
 
 test('plan includes counts, money totals, and uses the configured origin', async () => {
