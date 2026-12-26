@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, useTransition } from 'react';
+import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -9,27 +9,23 @@ import {
   ArrowUp,
   Check,
   ChevronDown,
-  ClipboardCopy,
+  Clock,
   Navigation,
   Phone,
   TriangleAlert,
-  X,
 } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 import { formatCents } from '@/lib/money';
-import { formatPhone } from '@/lib/labels';
 import { displayLocationText } from '@/lib/location-display';
 import { vi } from '@/lib/vi';
 import {
-  completeStopAction,
+  completeStopOrderAction,
+  deferStopOrdersAction,
   cancelTripAction,
   endTripAction,
   reorderStopsAction,
   reoptimizeTripAction,
-  resumeStopAction,
-  returnStopAction,
-  skipStopAction,
 } from '@/server/actions/operations';
 
 export type ActiveTripData = {
@@ -49,19 +45,11 @@ export type ActiveTripData = {
   stops: StopData[];
 };
 
-type StopData = {
-  stopId: string;
+export type StopOrderData = {
   orderId: string;
-  sequence: number;
-  status: 'pending' | 'delivered' | 'skipped' | 'returned' | 'canceled';
   orderNumber: string;
   customerName: string;
   customerPhone: string;
-  addressText: string;
-  formattedAddress?: string;
-  googleMapsUrl?: string;
-  lat?: number;
-  lng?: number;
   unit?: string;
   deliveryInstructions: string;
   itemsSummary: {
@@ -75,9 +63,23 @@ type StopData = {
   paidCents: number;
   balanceCents: number;
   requestedWindow?: { startLocal: string; endLocal: string };
+  status: 'pending' | 'delivered' | 'deferred' | 'returned' | 'canceled';
+  outcome?: 'delivered_paid' | 'delivered_unpaid';
   exceptionType?: string;
   exceptionReason?: string;
   completedAt?: string;
+};
+
+export type StopData = {
+  stopId: string;
+  sequence: number;
+  locationKey: string;
+  addressText: string;
+  formattedAddress?: string;
+  googleMapsUrl?: string;
+  lat?: number;
+  lng?: number;
+  orders: StopOrderData[];
 };
 
 function navigationUrl(stop: {
@@ -103,828 +105,747 @@ function originNavigationUrl(origin: ActiveTripData['origin']): string {
   )}`;
 }
 
-type PaymentMode = 'none' | 'full' | 'partial' | 'unpaid';
+function stopPending(stop: StopData) {
+  return stop.orders.filter((order) => order.status === 'pending');
+}
+
+function shortOrderId(orderNumber: string) {
+  return `#${orderNumber.split('-').pop()}`;
+}
+
+type ConfirmState =
+  | { kind: 'paid'; orderId: string; key: string; method: 'cash' | 'zelle' | 'venmo' | 'other' }
+  | { kind: 'unpaid'; orderId: string; key: string }
+  | { kind: 'defer'; orderIds: string[]; key: string }
+  | null;
 
 export function ActiveTrip({ trip }: { trip: ActiveTripData }) {
   const router = useRouter();
-  const [partialAmount, setPartialAmount] = useState('');
-  const [method, setMethod] = useState<'cash' | 'zelle' | 'venmo' | 'other'>('cash');
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const [exceptionOpen, setExceptionOpen] = useState<'skip' | 'return' | null>(null);
-  const [exceptionReason, setExceptionReason] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [reordering, setReordering] = useState(false);
-  const [endConfirm, setEndConfirm] = useState(false);
-  const [cancelConfirm, setCancelConfirm] = useState(false);
-  const [upcomingOpen, setUpcomingOpen] = useState(false);
   const [pending, startTransition] = useTransition();
-  const completionKey = useRef(crypto.randomUUID());
+  const [confirm, setConfirm] = useState<ConfirmState>(null);
+  const [reordering, setReordering] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
 
-  // Poll for cross-device state — payment entries from other devices must
-  // appear in the balance at the stop without manual refresh.
-  useEffect(() => {
-    const timer = setInterval(() => router.refresh(), 8000);
-    return () => clearInterval(timer);
-  }, [router]);
-
-  const sorted = [...trip.stops].sort((a, b) => a.sequence - b.sequence);
-  const deliveredCount = sorted.filter((stop) => stop.status === 'delivered').length;
-  const resolvable = sorted.filter(
-    (stop) => stop.status === 'pending' || stop.status === 'skipped',
+  const sortedStops = useMemo(
+    () => [...trip.stops].sort((a, b) => a.sequence - b.sequence),
+    [trip.stops],
   );
-  const current = sorted.find((stop) => stop.status === 'pending') ?? null;
-  const upcoming = resolvable.filter((stop) => stop !== current);
-  const finished = sorted.filter(
-    (stop) => stop.status === 'delivered' || stop.status === 'returned',
+  const allOrders = sortedStops.flatMap((stop) => stop.orders);
+  const deliveredCount = allOrders.filter((order) => order.status === 'delivered').length;
+  const totalOrders = allOrders.length;
+  const currentStop = sortedStops.find((stop) => stopPending(stop).length > 0);
+  const currentIndex = currentStop ? sortedStops.indexOf(currentStop) : -1;
+  const upcomingStops = sortedStops.filter(
+    (stop) => stop !== currentStop && stopPending(stop).length > 0,
   );
-
-  const arrivalMessage = current
-    ? `Chào ${current.customerName}, cháu là người giao bánh căn của Cô My. Khoảng vài phút nữa cháu đến. Cảm ơn cô/chú ạ!`
-    : '';
+  const finishedStops = sortedStops.filter((stop) => stopPending(stop).length === 0);
 
   function run(action: () => Promise<{ ok: boolean; error?: string }>) {
     setError(null);
     startTransition(async () => {
       const result = await action();
-      if (!result.ok) setError(result.error ?? vi.common.genericError);
-      else {
-        setSheetOpen(false);
-        setExceptionOpen(null);
-        setExceptionReason('');
-        setPartialAmount('');
-        setCancelConfirm(false);
-        completionKey.current = crypto.randomUUID();
+      if (!result.ok) {
+        setError(result.error ?? 'Có lỗi xảy ra');
+      } else {
+        setConfirm(null);
       }
+      router.refresh();
     });
   }
 
-  const header = (
-    <div className="shrink-0 border-b border-border bg-card pt-[env(safe-area-inset-top)]">
-      <div className="flex items-center gap-2 px-3 py-2.5">
-        <Link
-          href="/delivery"
-          className="flex h-9 items-center gap-1 rounded-md px-2 text-sm font-medium text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <ArrowLeft className="size-4" aria-hidden />
-          {vi.trips.exitDriverMode}
-        </Link>
-        <div className="min-w-0 flex-1 text-center">
-          <p className="text-sm font-bold text-foreground tabular-nums">
-            {trip.status === 'returning'
-              ? vi.trips.allDelivered
-              : vi.trips.progress(
-                  current ? deliveredCount + 1 : deliveredCount,
-                  sorted.filter((s) => s.status !== 'canceled').length,
-                )}
-          </p>
-        </div>
-        <span className="w-16 shrink-0" aria-hidden />
-      </div>
-      <div className="flex gap-1 px-3 pb-2">
-        {sorted
-          .filter((s) => s.status !== 'canceled')
-          .map((stop) => (
-            <span
-              key={stop.stopId}
-              className={cn(
-                'h-1.5 flex-1 rounded-full',
-                stop.status === 'delivered'
-                  ? 'bg-success'
-                  : stop.status === 'returned'
-                    ? 'bg-destructive/50'
-                    : current && stop.stopId === current.stopId
-                      ? 'bg-primary'
-                      : 'bg-muted',
-              )}
-            />
-          ))}
-      </div>
-    </div>
-  );
-
-  // ---- returning / completion mode ---------------------------------------
-  if (trip.status === 'returning') {
-    return (
-      <div className="flex min-h-0 flex-1 flex-col bg-background">
-        {header}
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-          <div className="mx-auto grid w-full max-w-xl grid-cols-[minmax(0,1fr)] gap-4">
-            <div className="rounded-xl border-2 border-success bg-success/10 px-5 py-5 text-center">
-              <p className="text-lg font-bold text-foreground">{vi.trips.allDelivered}</p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {vi.trips.stopsDelivered}: {deliveredCount}/
-                {sorted.filter((s) => s.status !== 'canceled').length}
-                {finished.some((s) => s.status === 'returned')
-                  ? ` · ${vi.trips.returned}: ${finished.filter((s) => s.status === 'returned').length}`
-                  : ''}
-              </p>
-            </div>
-
-            {error ? (
-              <p className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm font-medium text-destructive">
-                {error}
-              </p>
-            ) : null}
-
-            <StopHistoryList finished={finished} />
-
-            <CancelTripBlock
-              trip={trip}
-              confirming={cancelConfirm}
-              setConfirming={setCancelConfirm}
-              pending={pending}
-              error={error}
-              onCancel={() =>
-                run(() => cancelTripAction({ tripId: trip.tripId, expectedVersion: trip.version }))
-              }
-            />
-          </div>
-        </div>
-
-        {/* completion actions — always accessible without scrolling */}
-        <div className="shrink-0 border-t border-border bg-card px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
-          <div className="mx-auto grid w-full max-w-xl grid-cols-[minmax(0,1fr)] gap-2">
-            <a
-              href={originNavigationUrl(trip.origin)}
-              target="_blank"
-              rel="noreferrer"
-              className="flex items-center justify-center gap-2 rounded-lg border-2 border-primary bg-card px-4 py-3 text-base font-bold text-primary"
-            >
-              <Navigation className="size-5" aria-hidden />
-              {vi.trips.navigateHome}
-            </a>
-            {endConfirm ? (
-              <div className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-lg border border-border bg-muted/40 p-3">
-                <p className="text-center text-sm font-medium text-foreground">
-                  {vi.trips.endTripConfirm}
-                </p>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    disabled={pending}
-                    onClick={() =>
-                      run(() =>
-                        endTripAction({ tripId: trip.tripId, expectedVersion: trip.version }),
-                      )
-                    }
-                    className="flex-1 rounded-md bg-primary px-4 py-3 text-sm font-bold text-primary-foreground disabled:opacity-50"
-                  >
-                    {vi.trips.endTrip}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEndConfirm(false)}
-                    className="rounded-md border border-border px-4 py-3 text-sm font-medium"
-                  >
-                    {vi.common.cancel}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setEndConfirm(true)}
-                className="rounded-lg bg-primary px-4 py-3.5 text-base font-bold text-primary-foreground shadow-sm"
-              >
-                {vi.trips.endTrip}
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (!current) {
-    return (
-      <div className="flex min-h-0 flex-1 flex-col bg-background">
-        {header}
-        <div className="grid grid-cols-[minmax(0,1fr)] flex-1 place-items-center px-4">
-          <div className="text-center">
-            <p className="text-sm text-muted-foreground">{vi.trips.noActiveTrip}</p>
-            <Link
-              href="/delivery"
-              className="mt-3 inline-block rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
-            >
-              {vi.trips.backToApp}
-            </Link>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // ---- active driving interface ------------------------------------------
-  const displayAddress = displayLocationText({
-    text: current.addressText,
-    formattedAddress: current.formattedAddress,
-    googleMapsUrl: current.googleMapsUrl,
-  });
-
-  return (
-    <div className="flex min-h-0 flex-1 flex-col bg-background">
-      {header}
-
-      {/* Flexible content region — scrolls independently; keyed by stop so
-          each new customer starts at the top. */}
-      <div key={current.stopId} className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-        <div className="mx-auto grid w-full max-w-xl grid-cols-[minmax(0,1fr)] gap-3 pb-2">
-          {error ? (
-            <p className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm font-medium text-destructive">
-              {error}
-            </p>
-          ) : null}
-
-          {/* customer + address */}
-          <section>
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-              <h2 className="text-xl font-bold break-words text-foreground">
-                {current.customerName}
-              </h2>
-              <span className="text-xs text-muted-foreground tabular-nums">
-                #{current.orderNumber.split('-').pop()}
-              </span>
-            </div>
-            {current.requestedWindow ? (
-              <p className="mt-0.5 text-sm font-medium text-foreground tabular-nums">
-                {vi.trips.windowLabel}: {current.requestedWindow.startLocal}
-                {current.requestedWindow.endLocal ? `–${current.requestedWindow.endLocal}` : ''}
-              </p>
-            ) : null}
-            <p className="mt-1.5 text-base font-medium leading-6 break-words text-foreground">
-              {displayAddress}
-              {current.unit ? ` · ${current.unit}` : ''}
-            </p>
-            <p className="mt-0.5 text-sm text-muted-foreground tabular-nums">
-              {formatPhone(current.customerPhone)}
-            </p>
-            {current.deliveryInstructions ? (
-              <p className="mt-2 rounded-md bg-muted/60 px-3 py-2 text-sm leading-6 break-words text-foreground">
-                {current.deliveryInstructions}
-              </p>
-            ) : null}
-          </section>
-
-          {/* allergy warnings — never truncated */}
-          {current.itemsSummary.allergyNotes.length ? (
-            <p className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-sm font-semibold break-words text-destructive">
-              <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-              <span>{current.itemsSummary.allergyNotes.join(', ')}</span>
-            </p>
-          ) : null}
-
-          {/* items — full detail, wraps freely */}
-          <section className="rounded-lg border border-border bg-card px-3.5 py-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              {vi.trips.itemsAtStop}
-            </p>
-            <ul className="mt-1.5 grid grid-cols-[minmax(0,1fr)] gap-1.5">
-              {current.items.map((item, index) => (
-                <li key={index} className="flex items-baseline gap-2 text-sm">
-                  <span
-                    className={cn(
-                      'font-medium break-words',
-                      item.allergy ? 'text-destructive' : 'text-foreground',
-                    )}
-                  >
-                    {item.name}
-                  </span>
-                  {item.note ? (
-                    <span
-                      className={cn(
-                        'text-xs break-words',
-                        item.allergy ? 'text-destructive' : 'text-muted-foreground',
-                      )}
-                    >
-                      {item.note}
-                    </span>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          </section>
-
-          {/* arrival message */}
-          <div className="rounded-lg border border-border bg-muted/30 px-3 py-2">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                {vi.trips.arrivalMessageLabel}
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  void navigator.clipboard?.writeText(arrivalMessage).then(() => {
-                    setCopied(true);
-                    setTimeout(() => setCopied(false), 2000);
-                  });
-                }}
-                className="flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent"
-              >
-                {copied ? (
-                  <Check className="size-3.5 text-success" aria-hidden />
-                ) : (
-                  <ClipboardCopy className="size-3.5" aria-hidden />
-                )}
-                {copied ? vi.trips.copied : vi.trips.copyMessage}
-              </button>
-            </div>
-            <p className="mt-1 text-xs leading-5 break-words text-foreground">{arrivalMessage}</p>
-          </div>
-
-          {/* exceptions */}
-          <div className="flex gap-2">
-            <button
-              type="button"
-              disabled={pending}
-              onClick={() => setExceptionOpen(exceptionOpen === 'skip' ? null : 'skip')}
-              className="flex-1 rounded-md border border-border bg-card px-3 py-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent"
-            >
-              {vi.trips.skip}
-            </button>
-            <button
-              type="button"
-              disabled={pending}
-              onClick={() => setExceptionOpen(exceptionOpen === 'return' ? null : 'return')}
-              className="flex-1 rounded-md border border-border bg-card px-3 py-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent"
-            >
-              {vi.trips.returnOrder}
-            </button>
-          </div>
-
-          {exceptionOpen ? (
-            <div className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-lg border border-warning/60 bg-warning/5 p-3">
-              <div className="flex flex-wrap gap-1.5">
-                {[vi.trips.customerUnavailable, vi.trips.incorrectAddress].map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => setExceptionReason(preset)}
-                    className={cn(
-                      'rounded-md border px-2 py-1 text-xs font-medium',
-                      exceptionReason === preset
-                        ? 'border-primary bg-primary/10 text-primary'
-                        : 'border-border text-muted-foreground',
-                    )}
-                  >
-                    {preset}
-                  </button>
-                ))}
-              </div>
-              <input
-                type="text"
-                value={exceptionReason}
-                onChange={(event) => setExceptionReason(event.target.value)}
-                placeholder={vi.trips.exceptionReasonPlaceholder}
-                className="rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              />
-              <button
-                type="button"
-                disabled={pending || (exceptionOpen === 'return' && !exceptionReason.trim())}
-                onClick={() =>
-                  run(() =>
-                    exceptionOpen === 'skip'
-                      ? skipStopAction({
-                          tripId: trip.tripId,
-                          stopId: current.stopId,
-                          expectedVersion: trip.version,
-                          reason: exceptionReason.trim(),
-                        })
-                      : returnStopAction({
-                          tripId: trip.tripId,
-                          stopId: current.stopId,
-                          expectedVersion: trip.version,
-                          reason: exceptionReason.trim(),
-                          exceptionType: exceptionReason.includes(vi.trips.incorrectAddress)
-                            ? 'incorrect_address'
-                            : 'returned',
-                        }),
-                  )
-                }
-                className="rounded-md bg-warning px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50"
-              >
-                {exceptionOpen === 'skip' ? vi.trips.skip : vi.trips.returnOrder}
-              </button>
-            </div>
-          ) : null}
-
-          {/* upcoming stops — collapsed by default so the current stop and
-              primary actions dominate the viewport; expandable for reordering */}
-          {upcoming.length ? (
-            <section className="rounded-lg border border-border bg-card">
-              <button
-                type="button"
-                onClick={() => setUpcomingOpen(!upcomingOpen)}
-                aria-expanded={upcomingOpen}
-                className="flex w-full items-center justify-between gap-2 border-b border-border px-4 py-3 text-left"
-              >
-                <h3 className="text-sm font-semibold text-foreground">
-                  {vi.trips.nextStops} ({upcoming.length})
-                </h3>
-                <ChevronDown
-                  className={cn(
-                    'size-4 text-muted-foreground transition-transform',
-                    upcomingOpen ? 'rotate-180' : '',
-                  )}
-                  aria-hidden
-                />
-              </button>
-              {upcomingOpen ? (
-                <>
-                  <div className="flex flex-wrap items-center justify-end gap-2 border-b border-border px-4 py-2.5">
-                    <div className="flex shrink-0 gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setReordering(!reordering)}
-                        className={cn(
-                          'rounded-md border px-2 py-1 text-xs font-medium',
-                          reordering
-                            ? 'border-primary text-primary'
-                            : 'border-border text-muted-foreground',
-                        )}
-                      >
-                        {vi.trips.reorderStops}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={pending}
-                        onClick={() =>
-                          run(() =>
-                            reoptimizeTripAction({
-                              tripId: trip.tripId,
-                              expectedVersion: trip.version,
-                            }),
-                          )
-                        }
-                        className="rounded-md border border-border px-2 py-1 text-xs font-medium text-muted-foreground disabled:opacity-50"
-                      >
-                        {vi.trips.reoptimize}
-                      </button>
-                    </div>
-                  </div>
-                  <ul>
-                    {upcoming.map((stop, index) => (
-                      <li
-                        key={stop.stopId}
-                        className="flex items-center gap-3 border-b border-border/60 px-4 py-2.5 last:border-0"
-                      >
-                        <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold text-foreground">
-                          {resolvable.indexOf(stop) + 1}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-baseline gap-2">
-                            <span className="truncate text-sm font-medium text-foreground">
-                              {stop.customerName}
-                            </span>
-                            {stop.status === 'skipped' ? (
-                              <span className="rounded-full bg-warning/20 px-1.5 py-0.5 text-[10px] font-semibold text-warning-foreground">
-                                {vi.trips.skipped}
-                              </span>
-                            ) : null}
-                          </div>
-                          <p className="truncate text-xs text-muted-foreground">
-                            {displayLocationText({
-                              text: stop.addressText,
-                              formattedAddress: stop.formattedAddress,
-                              googleMapsUrl: stop.googleMapsUrl,
-                            })}
-                            {stop.exceptionReason ? ` — ${stop.exceptionReason}` : ''}
-                          </p>
-                        </div>
-                        {stop.status === 'skipped' ? (
-                          <button
-                            type="button"
-                            disabled={pending}
-                            onClick={() =>
-                              run(() =>
-                                resumeStopAction({
-                                  tripId: trip.tripId,
-                                  stopId: stop.stopId,
-                                  expectedVersion: trip.version,
-                                }),
-                              )
-                            }
-                            className="shrink-0 rounded-md border border-border px-2 py-1 text-xs font-medium text-foreground disabled:opacity-50"
-                          >
-                            {vi.trips.resume}
-                          </button>
-                        ) : null}
-                        {reordering && stop.status === 'pending' ? (
-                          <span className="flex shrink-0 gap-1">
-                            <button
-                              type="button"
-                              aria-label={vi.trips.moveUp}
-                              disabled={pending || index === 0}
-                              onClick={() => moveStop(stop, -1)}
-                              className="rounded-md border border-border p-1 text-muted-foreground disabled:opacity-30"
-                            >
-                              <ArrowUp className="size-4" aria-hidden />
-                            </button>
-                            <button
-                              type="button"
-                              aria-label={vi.trips.moveDown}
-                              disabled={pending || index === upcoming.length - 1}
-                              onClick={() => moveStop(stop, 1)}
-                              className="rounded-md border border-border p-1 text-muted-foreground disabled:opacity-30"
-                            >
-                              <ArrowDown className="size-4" aria-hidden />
-                            </button>
-                          </span>
-                        ) : null}
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              ) : null}
-            </section>
-          ) : null}
-
-          <StopHistoryList finished={finished} />
-
-          <CancelTripBlock
-            trip={trip}
-            confirming={cancelConfirm}
-            setConfirming={setCancelConfirm}
-            pending={pending}
-            error={null}
-            onCancel={() =>
-              run(() => cancelTripAction({ tripId: trip.tripId, expectedVersion: trip.version }))
-            }
-          />
-        </div>
-      </div>
-
-      {/* Always-accessible action region — navigation, calling, outstanding
-          balance and the primary confirmation never scroll away. */}
-      <div className="shrink-0 border-t border-border bg-card px-4 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))]">
-        <div className="mx-auto grid w-full max-w-xl grid-cols-[minmax(0,1fr)] gap-2">
-          <div className="grid grid-cols-2 gap-2">
-            <a
-              href={navigationUrl(current)}
-              target="_blank"
-              rel="noreferrer"
-              className="flex h-11 items-center justify-center gap-2 rounded-lg bg-primary px-3 text-sm font-bold text-primary-foreground"
-            >
-              <Navigation className="size-5" aria-hidden />
-              {vi.trips.navigate}
-            </a>
-            <a
-              href={`tel:${current.customerPhone}`}
-              className="flex h-11 items-center justify-center gap-2 rounded-lg border-2 border-primary bg-card px-3 text-sm font-bold text-primary"
-            >
-              <Phone className="size-5" aria-hidden />
-              {vi.trips.callCustomer}
-            </a>
-          </div>
-          <button
-            type="button"
-            onClick={() => setSheetOpen(true)}
-            className="flex h-13 items-center justify-between gap-3 rounded-lg bg-success px-4 py-3 text-white shadow-sm"
-          >
-            <span className="text-base font-bold">{vi.trips.confirmDelivered}</span>
-            {current.balanceCents > 0 ? (
-              <span className="text-sm font-semibold tabular-nums">
-                {vi.trips.paymentAmountDue} {formatCents(current.balanceCents)}
-              </span>
-            ) : (
-              <span className="text-sm font-medium">{vi.delivery.paidInFull}</span>
-            )}
-          </button>
-        </div>
-      </div>
-
-      {/* Payment confirmation bottom sheet */}
-      {sheetOpen ? (
-        <div className="fixed inset-0 z-50 flex flex-col justify-end">
-          <button
-            type="button"
-            aria-label={vi.common.cancel}
-            onClick={() => setSheetOpen(false)}
-            className="absolute inset-0 bg-black/40"
-          />
-          <div className="relative flex max-h-[85dvh] flex-col rounded-t-2xl border-t border-border bg-card shadow-xl">
-            <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
-              <div className="min-w-0">
-                <p className="text-base font-bold text-foreground">{vi.trips.paymentSheetTitle}</p>
-                <p className="truncate text-xs text-muted-foreground">
-                  {current.customerName} · #{current.orderNumber.split('-').pop()}
-                </p>
-              </div>
-              <button
-                type="button"
-                aria-label={vi.common.cancel}
-                onClick={() => setSheetOpen(false)}
-                className="flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent"
-              >
-                <X className="size-4" aria-hidden />
-              </button>
-            </div>
-
-            <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-              <div className="grid grid-cols-[minmax(0,1fr)] gap-3 pb-2">
-                {/* amounts */}
-                <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 rounded-md bg-muted/50 px-3 py-2 text-sm">
-                  <span className="text-muted-foreground tabular-nums">
-                    {vi.common.total} {formatCents(current.totalCents)}
-                  </span>
-                  <span className="text-muted-foreground tabular-nums">
-                    {vi.trips.collected} {formatCents(current.paidCents)}
-                  </span>
-                  {current.balanceCents > 0 ? (
-                    <span className="text-base font-bold text-warning tabular-nums">
-                      {vi.trips.paymentAmountDue}: {formatCents(current.balanceCents)}
-                    </span>
-                  ) : (
-                    <span className="font-semibold text-success">{vi.delivery.paidInFull}</span>
-                  )}
-                </div>
-
-                {current.balanceCents > 0 ? (
-                  <div>
-                    <p className="mb-1.5 text-xs font-semibold text-muted-foreground">
-                      {vi.trips.paymentMethodLabel}
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {(['cash', 'zelle', 'venmo', 'other'] as const).map((candidate) => (
-                        <button
-                          key={candidate}
-                          type="button"
-                          onClick={() => setMethod(candidate)}
-                          className={cn(
-                            'rounded-md border px-3 py-1.5 text-sm font-medium transition-colors',
-                            method === candidate
-                              ? 'border-primary bg-primary/10 text-primary'
-                              : 'border-border text-muted-foreground',
-                          )}
-                        >
-                          {vi.methods[candidate]}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ) : null}
-
-                {current.balanceCents <= 0 ? null : (
-                  <>
-                    <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        value={partialAmount}
-                        onChange={(event) => setPartialAmount(event.target.value)}
-                        placeholder={vi.trips.partialAmountPlaceholder}
-                        className="rounded-md border border-input bg-background px-3 py-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      />
-                      <button
-                        type="button"
-                        disabled={pending || !parseFloat(partialAmount.replace(',', '.'))}
-                        onClick={() => confirmDeliveryWith('partial')}
-                        className="rounded-md border border-border bg-card px-3 py-2.5 text-sm font-medium disabled:opacity-40"
-                      >
-                        {vi.trips.collectPartial}
-                      </button>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={pending}
-                      onClick={() => confirmDeliveryWith('unpaid')}
-                      className="rounded-lg border border-warning bg-warning/10 px-4 py-3 text-sm font-semibold text-warning-foreground disabled:opacity-50"
-                    >
-                      {vi.trips.deliverUnpaid}
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-
-            {/* primary confirmation — pinned outside the scroll region so it
-                stays reachable even when the keyboard shrinks the viewport */}
-            <div className="shrink-0 border-t border-border px-4 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))]">
-              {current.balanceCents <= 0 ? (
-                <button
-                  type="button"
-                  disabled={pending}
-                  onClick={() => confirmDeliveryWith('none')}
-                  className="w-full rounded-lg bg-success px-4 py-3.5 text-base font-bold text-white disabled:opacity-50"
-                >
-                  {vi.trips.alreadyPaid} — {vi.trips.confirmPaymentAction}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  disabled={pending}
-                  onClick={() => confirmDeliveryWith('full')}
-                  className="w-full rounded-lg bg-success px-4 py-3.5 text-base font-bold text-white disabled:opacity-50"
-                >
-                  {vi.trips.collectFull} — {formatCents(current.balanceCents)}
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      ) : null}
-    </div>
-  );
-
-  function confirmDeliveryWith(mode: PaymentMode) {
-    if (!current) return;
-    const payment =
-      mode === 'full'
-        ? { amountCents: Math.max(current.balanceCents, 0), method }
-        : mode === 'partial'
-          ? {
-              amountCents: Math.round(parseFloat(partialAmount.replace(',', '.')) * 100) || 0,
-              method,
-            }
-          : undefined;
-    const confirmUnpaid =
-      mode === 'unpaid' ||
-      (mode === 'partial' && payment != null && payment.amountCents < current.balanceCents) ||
-      (mode === 'none' && current.balanceCents > 0);
+  function completeOrder(stop: StopData, order: StopOrderData, outcome: 'delivered_paid' | 'delivered_unpaid', method?: 'cash' | 'zelle' | 'venmo' | 'other', key?: string) {
     run(() =>
-      completeStopAction({
+      completeStopOrderAction({
         tripId: trip.tripId,
-        stopId: current.stopId,
+        stopId: stop.stopId,
+        orderId: order.orderId,
+        outcome,
+        paymentMethod: method,
         expectedVersion: trip.version,
-        idempotencyKey: completionKey.current,
-        payment: payment && payment.amountCents > 0 ? payment : undefined,
-        confirmUnpaid,
+        idempotencyKey: key ?? crypto.randomUUID(),
+      }),
+    );
+  }
+
+  function deferOrders(stop: StopData, orderIds: string[]) {
+    run(() =>
+      deferStopOrdersAction({
+        tripId: trip.tripId,
+        stopId: stop.stopId,
+        orderIds,
+        expectedVersion: trip.version,
       }),
     );
   }
 
   function moveStop(stop: StopData, direction: -1 | 1) {
-    // Server validation requires every unresolved stop (pending + skipped)
-    // exactly once — skipped stops keep their relative positions.
-    const resolvableIds = sorted
-      .filter((s) => s.status === 'pending' || s.status === 'skipped')
-      .map((s) => s.stopId);
-    const movable = sorted.filter((s) => s.status === 'pending').map((s) => s.stopId);
-    const index = movable.indexOf(stop.stopId);
-    const target = index + direction;
-    if (target < 0 || target >= movable.length) return;
-    [movable[index], movable[target]] = [movable[target]!, movable[index]!];
-    // Rebuild the full sequence: positions held by pending stops are filled
-    // in the new movable order; skipped stops keep their slots.
-    const queue = [...movable];
-    const ids = resolvableIds.map((id) => (movable.includes(id) ? (queue.shift() ?? id) : id));
+    const movable = sortedStops.filter((candidate) => stopPending(candidate).length > 0);
+    const index = movable.findIndex((candidate) => candidate.stopId === stop.stopId);
+    const swapWith = movable[index + direction];
+    if (!swapWith) return;
+    const ids = movable.map((candidate) => candidate.stopId);
+    const a = ids.indexOf(stop.stopId);
+    const b = ids.indexOf(swapWith.stopId);
+    [ids[a], ids[b]] = [ids[b]!, ids[a]!];
     run(() =>
-      reorderStopsAction({
-        tripId: trip.tripId,
-        expectedVersion: trip.version,
-        orderedStopIds: ids,
-      }),
+      reorderStopsAction({ tripId: trip.tripId, orderedStopIds: ids, expectedVersion: trip.version }),
     );
   }
+
+  const tripFinished = !currentStop;
+
+  return (
+    <div className="mx-auto flex min-h-0 w-full max-w-lg flex-1 flex-col">
+      {/* trip header */}
+      <div className="flex items-center gap-2 border-b border-border px-4 py-2.5">
+        <Link
+          href="/delivery"
+          aria-label={vi.delivery.title}
+          className="flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <ArrowLeft className="size-4" aria-hidden />
+        </Link>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-bold">{trip.tripNumber}</p>
+          <p className="text-xs text-muted-foreground tabular-nums">
+            {vi.trips.deliveredOfTotal(deliveredCount, totalOrders)} ·{' '}
+            {currentStop
+              ? vi.trips.stopProgress(currentIndex + 1, sortedStops.length)
+              : vi.trips.stopComplete}
+          </p>
+        </div>
+        {!tripFinished ? (
+          <button
+            type="button"
+            onClick={() => setReordering(!reordering)}
+            className={cn(
+              'shrink-0 rounded-md border px-2.5 py-1.5 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              reordering ? 'border-primary text-primary' : 'border-border text-muted-foreground',
+            )}
+          >
+            {vi.trips.reorderStops ?? 'Sắp xếp'}
+          </button>
+        ) : null}
+      </div>
+
+      {error ? (
+        <p className="mx-4 mt-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs font-medium text-destructive">
+          {error}
+        </p>
+      ) : null}
+
+      {/* Driver mode owns its scroll region — the app shell is overflow-hidden here. */}
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      {currentStop ? (
+        <StopPanel
+          key={currentStop.stopId}
+          trip={trip}
+          stop={currentStop}
+          stopIndex={currentIndex}
+          stopCount={sortedStops.length}
+          reordering={reordering}
+          pending={pending}
+          confirm={confirm}
+          setConfirm={setConfirm}
+          onComplete={completeOrder}
+          onDefer={deferOrders}
+          onMove={moveStop}
+        />
+      ) : (
+        /* trip finished — returning state */
+        <div className="px-4 py-6 text-center">
+          <p className="text-3xl">✓</p>
+          <p className="mt-1 text-sm font-semibold">{vi.trips.allDelivered}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {vi.trips.deliveredOfTotal(deliveredCount, totalOrders)}
+          </p>
+          <a
+            href={originNavigationUrl(trip.origin)}
+            target="_blank"
+            rel="noreferrer"
+            className="mt-4 flex h-12 items-center justify-center gap-2 rounded-lg border border-border bg-card text-sm font-medium"
+          >
+            <Navigation className="size-4" aria-hidden />
+            {vi.trips.navigateHome}
+          </a>
+          {trip.status !== 'closed' ? <EndTripButton trip={trip} pending={pending} run={run} /> : null}
+        </div>
+      )}
+
+      {/* upcoming stops */}
+      {upcomingStops.length > 0 ? (
+        <div className="mt-2 px-4">
+          <p className="mb-1 text-xs font-medium text-muted-foreground">
+            {vi.trips.upcomingStops ?? 'Điểm tiếp theo'} ({upcomingStops.length})
+          </p>
+          <ul className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
+            {upcomingStops.map((stop) => (
+              <li
+                key={stop.stopId}
+                className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2"
+              >
+                {reordering ? (
+                  <span className="flex shrink-0 flex-col">
+                    <button
+                      type="button"
+                      aria-label="up"
+                      onClick={() => moveStop(stop, -1)}
+                      className="p-0.5 text-muted-foreground"
+                    >
+                      <ArrowUp className="size-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="down"
+                      onClick={() => moveStop(stop, 1)}
+                      className="p-0.5 text-muted-foreground"
+                    >
+                      <ArrowDown className="size-3.5" />
+                    </button>
+                  </span>
+                ) : null}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs font-medium">
+                    {displayLocationText({
+                      text: stop.addressText,
+                      formattedAddress: stop.formattedAddress,
+                      googleMapsUrl: stop.googleMapsUrl,
+                    })}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {vi.trips.customersAtStop(stopPending(stop).length)} ·{' '}
+                    {stop.orders
+                      .filter((order) => order.status === 'pending')
+                      .map((order) => order.customerName)
+                      .join(', ')}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ul>
+          {upcomingStops.length >= 2 && !reordering ? (
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() =>
+                run(() => reoptimizeTripAction({ tripId: trip.tripId, expectedVersion: trip.version }))
+              }
+              className="mt-1.5 text-xs font-medium text-muted-foreground underline"
+            >
+              {vi.trips.reoptimize}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* completed stops history */}
+      {finishedStops.length > 0 ? (
+        <div className="mt-3 px-4 pb-6">
+          <button
+            type="button"
+            onClick={() => setShowHistory(!showHistory)}
+            className="flex items-center gap-1 text-xs font-medium text-muted-foreground"
+          >
+            <ChevronDown className={cn('size-3.5 transition-transform', showHistory && 'rotate-180')} aria-hidden />
+            {vi.trips.finishedStops ?? 'Các điểm đã xong'} ({finishedStops.length})
+          </button>
+          {showHistory ? (
+            <ul className="mt-1 grid grid-cols-[minmax(0,1fr)] gap-1">
+              {finishedStops.map((stop) => (
+                <li key={stop.stopId} className="rounded-md border border-border/60 px-3 py-1.5">
+                  <p className="truncate text-[11px] text-muted-foreground">
+                    {displayLocationText({
+                      text: stop.addressText,
+                      formattedAddress: stop.formattedAddress,
+                      googleMapsUrl: stop.googleMapsUrl,
+                    })}
+                  </p>
+                  {stop.orders.map((order) => (
+                    <p key={order.orderId} className="mt-0.5 flex items-center gap-1.5 text-xs">
+                      <span
+                        className={cn(
+                          'font-medium',
+                          order.status === 'delivered'
+                            ? 'text-success'
+                            : order.status === 'deferred'
+                              ? 'text-amber-700'
+                              : 'text-muted-foreground',
+                        )}
+                      >
+                        {order.status === 'delivered'
+                          ? order.outcome === 'delivered_unpaid'
+                            ? '◐'
+                            : '✓'
+                          : order.status === 'deferred'
+                            ? '⏳'
+                            : '✕'}
+                      </span>
+                      <span className="truncate">{order.customerName}</span>
+                      <span className="text-muted-foreground tabular-nums">
+                        {shortOrderId(order.orderNumber)}
+                      </span>
+                      {order.status === 'delivered' && order.outcome === 'delivered_unpaid' ? (
+                        <span className="text-[10px] text-amber-700">{vi.trips.deliveredUnpaidBadge}</span>
+                      ) : null}
+                      {order.status === 'deferred' ? (
+                        <span className="text-[10px] text-amber-700">{vi.trips.deferredBadge}</span>
+                      ) : null}
+                    </p>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* cancel trip — quiet, at the bottom */}
+      {trip.status === 'active' ? <CancelTripBlock trip={trip} pending={pending} run={run} /> : null}
+      </div>
+    </div>
+  );
 }
 
-function CancelTripBlock({
-  trip,
-  confirming,
-  setConfirming,
+function StopPanel({
+  trip: _trip,
+  stop,
+  stopIndex,
+  stopCount,
+  reordering,
   pending,
-  error,
-  onCancel,
+  confirm,
+  setConfirm,
+  onComplete,
+  onDefer,
+  onMove,
 }: {
   trip: ActiveTripData;
-  confirming: boolean;
-  setConfirming: (value: boolean) => void;
+  stop: StopData;
+  stopIndex: number;
+  stopCount: number;
+  reordering: boolean;
   pending: boolean;
-  error: string | null;
-  onCancel: () => void;
+  confirm: ConfirmState;
+  setConfirm: (state: ConfirmState) => void;
+  onComplete: (
+    stop: StopData,
+    order: StopOrderData,
+    outcome: 'delivered_paid' | 'delivered_unpaid',
+    method?: 'cash' | 'zelle' | 'venmo' | 'other',
+    key?: string,
+  ) => void;
+  onDefer: (stop: StopData, orderIds: string[]) => void;
+  onMove: (stop: StopData, direction: -1 | 1) => void;
 }) {
-  if (trip.status !== 'active' && trip.status !== 'returning') return null;
+  const pendingOrders = stopPending(stop);
+  const resolvedCount = stop.orders.length - pendingOrders.length;
+  const totalPortions = stop.orders.reduce(
+    (sum, order) => sum + order.itemsSummary.trays + order.itemsSummary.individuals,
+    0,
+  );
+  const allergyCount = pendingOrders.reduce(
+    (sum, order) => sum + order.itemsSummary.allergyNotes.length,
+    0,
+  );
+
+  return (
+    <div className="px-4 pt-3">
+      {/* stop header */}
+      <div className="rounded-t-lg border border-border bg-card px-4 py-3">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+              {vi.trips.stopProgress(stopIndex + 1, stopCount)}
+            </p>
+            <p className="mt-0.5 text-sm font-bold break-words">
+              {displayLocationText({
+                text: stop.addressText,
+                formattedAddress: stop.formattedAddress,
+                googleMapsUrl: stop.googleMapsUrl,
+              })}
+            </p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {vi.trips.customersAtStop(stop.orders.length)} · {totalPortions}{' '}
+              {vi.trips.portionsCount} · {vi.trips.deliveredOfTotal(resolvedCount, stop.orders.length)}
+            </p>
+            {allergyCount > 0 ? (
+              <p className="mt-1 flex items-center gap-1 text-xs font-semibold text-destructive">
+                <TriangleAlert className="size-3.5" aria-hidden />
+                {allergyCount} {vi.trips.allergyCount}
+              </p>
+            ) : null}
+          </div>
+          {reordering ? (
+            <span className="flex shrink-0 flex-col">
+              <button type="button" aria-label="up" onClick={() => onMove(stop, -1)} className="p-1 text-muted-foreground">
+                <ArrowUp className="size-4" />
+              </button>
+              <button type="button" aria-label="down" onClick={() => onMove(stop, 1)} className="p-1 text-muted-foreground">
+                <ArrowDown className="size-4" />
+              </button>
+            </span>
+          ) : null}
+        </div>
+        <a
+          href={navigationUrl(stop)}
+          target="_blank"
+          rel="noreferrer"
+          className="mt-2.5 flex h-11 items-center justify-center gap-2 rounded-lg bg-primary text-sm font-bold text-primary-foreground"
+        >
+          <Navigation className="size-4" aria-hidden />
+          {vi.trips.navigate ?? 'Chỉ đường'}
+        </a>
+      </div>
+
+      {/* order cards — process in ANY order */}
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-2 border-x border-b border-border bg-muted/40 px-2 py-2">
+        {stop.orders.map((order) => (
+          <OrderCard
+            key={order.orderId}
+            stop={stop}
+            order={order}
+            pending={pending}
+            confirm={confirm}
+            setConfirm={setConfirm}
+            onComplete={onComplete}
+            onDefer={onDefer}
+          />
+        ))}
+      </div>
+
+      {/* bulk defer */}
+      {pendingOrders.length > 1 ? (
+        <div className="mt-2">
+          {confirm?.kind === 'defer' && confirm.orderIds.length === pendingOrders.length ? (
+            <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5">
+              <p className="text-xs font-medium text-amber-900">{vi.trips.deferAllConfirm}</p>
+              <div className="mt-2 flex gap-2">
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => onDefer(stop, confirm.orderIds)}
+                  className="h-10 flex-1 rounded-md bg-amber-600 text-xs font-bold text-white disabled:opacity-50"
+                >
+                  {vi.trips.deferAllRemaining}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirm(null)}
+                  className="h-10 rounded-md border border-border px-3 text-xs font-medium"
+                >
+                  {vi.common.cancel ?? 'Hủy'}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() =>
+                setConfirm({
+                  kind: 'defer',
+                  orderIds: pendingOrders.map((order) => order.orderId),
+                  key: crypto.randomUUID(),
+                })
+              }
+              className="text-xs font-medium text-muted-foreground underline"
+            >
+              {vi.trips.deferAllRemaining} ({pendingOrders.length})
+            </button>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function OrderCard({
+  stop,
+  order,
+  pending,
+  confirm,
+  setConfirm,
+  onComplete,
+  onDefer,
+}: {
+  stop: StopData;
+  order: StopOrderData;
+  pending: boolean;
+  confirm: ConfirmState;
+  setConfirm: (state: ConfirmState) => void;
+  onComplete: (
+    stop: StopData,
+    order: StopOrderData,
+    outcome: 'delivered_paid' | 'delivered_unpaid',
+    method?: 'cash' | 'zelle' | 'venmo' | 'other',
+    key?: string,
+  ) => void;
+  onDefer: (stop: StopData, orderIds: string[]) => void;
+}) {
+  const cardRef = useRef<HTMLDivElement>(null);
+  const isPending = order.status === 'pending';
+  const paid = order.balanceCents <= 0;
+  const activeConfirm = confirm && 'orderId' in confirm && confirm.orderId === order.orderId ? confirm : null;
+  const deferConfirm = confirm?.kind === 'defer' && confirm.orderIds.length === 1 && confirm.orderIds[0] === order.orderId ? confirm : null;
+
+  // When a confirm panel opens, bring it into view — the driver should never
+  // hunt for the action they just revealed.
+  const panelOpen = Boolean(activeConfirm || deferConfirm);
+  useEffect(() => {
+    if (panelOpen) {
+      cardRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }, [panelOpen]);
+
+  return (
+    <div
+      ref={cardRef}
+      className={cn(
+        'rounded-lg border bg-card px-3 py-2.5',
+        isPending ? 'border-border' : 'border-border/50 opacity-80',
+      )}
+    >
+      {/* header: name, order number, phone */}
+      <div className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-bold">
+            {order.customerName}{' '}
+            <span className="font-normal text-muted-foreground tabular-nums">
+              {shortOrderId(order.orderNumber)}
+            </span>
+          </p>
+          {order.requestedWindow ? (
+            <p className="flex items-center gap-1 text-[11px] text-muted-foreground">
+              <Clock className="size-3" aria-hidden />
+              {order.requestedWindow.startLocal}–{order.requestedWindow.endLocal}
+              {order.unit ? ` · ${order.unit}` : ''}
+            </p>
+          ) : order.unit ? (
+            <p className="text-[11px] text-muted-foreground">{order.unit}</p>
+          ) : null}
+        </div>
+        <a
+          href={`tel:${order.customerPhone}`}
+          aria-label={order.customerPhone}
+          className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border text-muted-foreground"
+        >
+          <Phone className="size-4" aria-hidden />
+        </a>
+      </div>
+
+      {/* items + notes */}
+      <p className="mt-1 text-xs text-foreground">
+        {order.itemsSummary.trays > 0 ? `${order.itemsSummary.trays} khay` : ''}
+        {order.itemsSummary.trays > 0 && order.itemsSummary.individuals > 0 ? ' · ' : ''}
+        {order.itemsSummary.individuals > 0 ? `${order.itemsSummary.individuals} phần` : ''}
+      </p>
+      {order.itemsSummary.allergyNotes.length > 0 ? (
+        <p className="mt-0.5 text-xs font-semibold text-destructive">
+          ⚠ {order.itemsSummary.allergyNotes.join('; ')}
+        </p>
+      ) : null}
+      {order.itemsSummary.customNotes.length > 0 ? (
+        <p className="mt-0.5 text-xs text-muted-foreground">{order.itemsSummary.customNotes.join('; ')}</p>
+      ) : null}
+      {order.deliveryInstructions ? (
+        <p className="mt-0.5 text-xs text-muted-foreground">{order.deliveryInstructions}</p>
+      ) : null}
+
+      {/* money */}
+      <div className="mt-1.5 flex items-baseline justify-between border-t border-border/60 pt-1.5">
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {formatCents(order.totalCents)}
+          {order.paidCents > 0 ? ` · đã thu ${formatCents(order.paidCents)}` : ''}
+        </span>
+        {order.status === 'delivered' ? (
+          <span className={cn('text-xs font-bold', order.outcome === 'delivered_unpaid' ? 'text-amber-700' : 'text-success')}>
+            {order.outcome === 'delivered_unpaid' ? vi.trips.deliveredUnpaidBadge : `✓ ${vi.trips.markDeliveredPaid}`}
+          </span>
+        ) : order.status === 'deferred' ? (
+          <span className="text-xs font-bold text-amber-700">⏳ {vi.trips.deferredBadge}</span>
+        ) : order.status === 'returned' || order.status === 'canceled' ? (
+          <span className="text-xs font-medium text-muted-foreground">↩ {order.exceptionReason ?? ''}</span>
+        ) : (
+          <span className={cn('text-xs font-bold tabular-nums', paid ? 'text-success' : 'text-amber-700')}>
+            {paid ? 'Đã thu đủ' : `Còn ${formatCents(order.balanceCents)}`}
+          </span>
+        )}
+      </div>
+
+      {/* actions — only for pending orders */}
+      {isPending ? (
+        <div className="mt-2">
+          {activeConfirm?.kind === 'paid' ? (
+            /* confirm paid collection with method */
+            <div className="rounded-lg border border-success/40 bg-success/5 px-2.5 py-2">
+              <p className="text-xs font-medium">
+                {order.balanceCents > 0
+                  ? `${vi.trips.collectPaymentTitle} ${formatCents(order.balanceCents)}?`
+                  : vi.trips.alreadyPaidNoDuplicate}
+              </p>
+              {order.balanceCents > 0 ? (
+                <div className="mt-1.5 flex gap-1.5">
+                  {(['cash', 'zelle'] as const).map((method) => (
+                    <button
+                      key={method}
+                      type="button"
+                      onClick={() =>
+                        setConfirm({ ...activeConfirm, method })
+                      }
+                      className={cn(
+                        'h-9 flex-1 rounded-md border text-xs font-medium',
+                        activeConfirm.method === method
+                          ? 'border-success bg-success text-white'
+                          : 'border-border bg-card',
+                      )}
+                    >
+                      {method === 'cash' ? 'Tiền mặt' : 'Zelle'}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              <div className="mt-1.5 flex gap-1.5">
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => onComplete(stop, order, 'delivered_paid', activeConfirm.method, activeConfirm.key)}
+                  className="flex h-10 flex-1 items-center justify-center gap-1 rounded-md bg-success text-xs font-bold text-white disabled:opacity-50"
+                >
+                  <Check className="size-3.5" aria-hidden />
+                  {vi.trips.markDeliveredPaid}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirm(null)}
+                  className="h-10 rounded-md border border-border px-3 text-xs font-medium"
+                >
+                  {vi.common.cancel ?? 'Hủy'}
+                </button>
+              </div>
+            </div>
+          ) : activeConfirm?.kind === 'unpaid' ? (
+            <div className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-2">
+              <p className="text-xs font-medium text-amber-900">
+                {vi.trips.markDeliveredUnpaid}? {vi.trips.remainingOrders(0) === '' ? '' : ''}
+                {order.balanceCents > 0 ? `Còn thu ${formatCents(order.balanceCents)} — xác nhận sau.` : ''}
+              </p>
+              <div className="mt-1.5 flex gap-1.5">
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => onComplete(stop, order, 'delivered_unpaid', undefined, activeConfirm.key)}
+                  className="h-10 flex-1 rounded-md bg-amber-600 text-xs font-bold text-white disabled:opacity-50"
+                >
+                  {vi.trips.markDeliveredUnpaid}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirm(null)}
+                  className="h-10 rounded-md border border-border px-3 text-xs font-medium"
+                >
+                  {vi.common.cancel ?? 'Hủy'}
+                </button>
+              </div>
+            </div>
+          ) : deferConfirm ? (
+            <div className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-2">
+              <p className="text-xs font-medium text-amber-900">{vi.trips.deferConfirm}</p>
+              <div className="mt-1.5 flex gap-1.5">
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => onDefer(stop, [order.orderId])}
+                  className="h-10 flex-1 rounded-md bg-amber-600 text-xs font-bold text-white disabled:opacity-50"
+                >
+                  {vi.trips.deferOrder}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirm(null)}
+                  className="h-10 rounded-md border border-border px-3 text-xs font-medium"
+                >
+                  {vi.common.cancel ?? 'Hủy'}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() =>
+                  setConfirm({ kind: 'paid', orderId: order.orderId, key: crypto.randomUUID(), method: 'cash' })
+                }
+                className="flex h-11 items-center justify-center gap-1 rounded-md bg-success text-xs font-bold text-white outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              >
+                <Check className="size-4" aria-hidden />
+                {vi.trips.markDeliveredPaid}
+              </button>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => setConfirm({ kind: 'unpaid', orderId: order.orderId, key: crypto.randomUUID() })}
+                className="h-11 rounded-md border border-amber-500 bg-amber-50 text-xs font-bold text-amber-800 outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              >
+                {vi.trips.markDeliveredUnpaid}
+              </button>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => setConfirm({ kind: 'defer', orderIds: [order.orderId], key: crypto.randomUUID() })}
+                className="col-span-2 h-10 rounded-md border border-border bg-card text-xs font-medium text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              >
+                {vi.trips.deferOrder}
+              </button>
+            </div>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function EndTripButton({
+  trip,
+  pending,
+  run,
+}: {
+  trip: ActiveTripData;
+  pending: boolean;
+  run: (action: () => Promise<{ ok: boolean; error?: string }>) => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
   if (!confirming) {
     return (
-      <div className="pb-2 text-center">
-        <button
-          type="button"
-          onClick={() => setConfirming(true)}
-          className="text-xs font-medium text-amber-800 underline underline-offset-2 hover:text-amber-950"
-        >
-          {vi.trips.cancelTrip}
-        </button>
-      </div>
+      <button
+        type="button"
+        disabled={pending}
+        onClick={() => setConfirming(true)}
+        className="mt-2 h-12 w-full rounded-lg bg-primary text-sm font-bold text-primary-foreground disabled:opacity-50"
+      >
+        {vi.trips.endTrip}
+      </button>
     );
   }
   return (
-    <div className="rounded-lg border border-amber-300/70 bg-amber-50 p-3">
-      <p className="text-xs font-medium text-amber-900">{vi.trips.cancelTripConfirm}</p>
-      {error ? <p className="mt-1 text-xs font-medium text-destructive">{error}</p> : null}
+    <div className="mt-2 rounded-lg border border-primary/40 bg-primary/5 px-3 py-2.5">
+      <p className="text-xs font-medium">{vi.trips.endTripConfirm}</p>
       <div className="mt-2 flex gap-2">
         <button
           type="button"
           disabled={pending}
-          onClick={onCancel}
-          className="h-9 rounded-md bg-amber-700 px-3 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
+          onClick={() =>
+            run(() => endTripAction({ tripId: trip.tripId, expectedVersion: trip.version }))
+          }
+          className="h-10 flex-1 rounded-md bg-primary text-xs font-bold text-primary-foreground disabled:opacity-50"
         >
-          {vi.trips.cancelTripAction}
+          {vi.trips.endTrip}
         </button>
         <button
           type="button"
-          disabled={pending}
           onClick={() => setConfirming(false)}
-          className="h-9 rounded-md border border-border bg-card px-3 text-xs font-medium"
+          className="h-10 rounded-md border border-border px-3 text-xs font-medium"
         >
           {vi.common.cancel}
         </button>
@@ -933,51 +854,61 @@ function CancelTripBlock({
   );
 }
 
-function StopHistoryList({ finished }: { finished: StopData[] }) {
-  if (!finished.length) return null;
+function CancelTripBlock({
+  trip,
+  pending,
+  run,
+}: {
+  trip: ActiveTripData;
+  pending: boolean;
+  run: (action: () => Promise<{ ok: boolean; error?: string }>) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  if (!open) {
+    return (
+      <div className="px-4 pb-8 pt-2">
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="text-xs font-medium text-muted-foreground underline"
+        >
+          {vi.trips.cancelTrip}
+        </button>
+      </div>
+    );
+  }
   return (
-    <section className="rounded-lg border border-border bg-card">
-      <h3 className="border-b border-border px-4 py-2.5 text-sm font-semibold text-foreground">
-        {vi.trips.deliveredSection}
-      </h3>
-      <ul>
-        {finished.map((stop) => (
-          <li
-            key={stop.stopId}
-            className="flex items-center gap-3 border-b border-border/60 px-4 py-2.5 last:border-0"
-          >
-            <span
-              className={cn(
-                'flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white',
-                stop.status === 'delivered' ? 'bg-success' : 'bg-destructive/70',
-              )}
-            >
-              {stop.status === 'delivered' ? '✓' : '↩'}
-            </span>
-            <div className="min-w-0 flex-1">
-              <span className="text-sm font-medium break-words text-foreground">
-                {stop.customerName}
-              </span>
-              <span className="ml-2 text-xs text-muted-foreground tabular-nums">
-                #{stop.orderNumber.split('-').pop()}
-                {stop.completedAt
-                  ? ` · ${new Date(stop.completedAt).toLocaleTimeString('vi-VN', {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                      timeZone: 'America/Chicago',
-                    })}`
-                  : ''}
-              </span>
-              {stop.exceptionReason ? (
-                <p className="text-xs break-words text-muted-foreground">{stop.exceptionReason}</p>
-              ) : null}
-            </div>
-            <span className="shrink-0 text-xs text-muted-foreground">
-              {stop.status === 'delivered' ? vi.trips.delivered : vi.trips.returned}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </section>
+    <div className="mx-4 mb-8 mt-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2.5">
+      <p className="text-xs font-medium text-destructive">{vi.trips.cancelTripConfirm}</p>
+      <input
+        type="text"
+        value={reason}
+        onChange={(event) => setReason(event.target.value)}
+        placeholder="Lý do hủy chuyến"
+        className="mt-2 h-9 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      />
+      <div className="mt-2 flex gap-2">
+        <button
+          type="button"
+          disabled={pending || reason.trim().length < 3}
+          onClick={() =>
+            run(() =>
+              cancelTripAction({ tripId: trip.tripId, expectedVersion: trip.version, reason: reason.trim() }),
+            )
+          }
+          className="h-9 flex-1 rounded-md bg-destructive text-xs font-bold text-white disabled:opacity-40"
+        >
+          {vi.trips.cancelTripAction}
+        </button>
+        <button
+          type="button"
+          onClick={() => setOpen(false)}
+          className="h-9 rounded-md border border-border px-3 text-xs font-medium"
+        >
+          {vi.common.cancel ?? 'Hủy'}
+        </button>
+      </div>
+    </div>
   );
 }

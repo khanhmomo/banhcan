@@ -162,10 +162,10 @@ export async function deleteOrders(actor: Session, rawIds: unknown) {
             !trip.deletedAt &&
             (trip.status === 'active' || trip.status === 'returning')
           ) {
-            const stop = trip.stops.find(
-              (candidate) =>
-                candidate.orderId.toString() === order._id.toString() &&
-                (candidate.status === 'pending' || candidate.status === 'skipped'),
+            const stop = trip.stops.find((candidate) =>
+              candidate.orders.some(
+                (entry) => entry.orderId.toString() === order._id.toString() && entry.status === 'pending',
+              ),
             );
             if (stop) {
               stopCanceled = true;
@@ -173,15 +173,23 @@ export async function deleteOrders(actor: Session, rawIds: unknown) {
                 candidate.stopId === stop.stopId
                   ? {
                       ...candidate,
-                      status: 'canceled' as const,
-                      completedAt: now,
-                      exceptionType: 'orderDeleted' as const,
-                      exceptionReason: 'Đơn hàng đã bị xóa',
+                      orders: candidate.orders.map((entry) =>
+                        entry.orderId.toString() === order._id.toString() &&
+                        entry.status === 'pending'
+                          ? {
+                              ...entry,
+                              status: 'canceled' as const,
+                              completedAt: now,
+                              exceptionType: 'orderDeleted' as const,
+                              exceptionReason: 'Đơn hàng đã bị xóa',
+                            }
+                          : entry,
+                      ),
                     }
                   : candidate,
               );
-              const unresolved = stops.filter(
-                (candidate) => candidate.status === 'pending' || candidate.status === 'skipped',
+              const unresolved = stops.flatMap((candidate) => candidate.orders).filter(
+                (entry) => entry.status === 'pending',
               ).length;
               await tripsCollection(db).updateOne(
                 { _id: trip._id, version: trip.version },

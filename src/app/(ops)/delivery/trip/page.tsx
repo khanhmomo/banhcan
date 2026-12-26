@@ -33,7 +33,7 @@ export default async function ActiveTripPage() {
   // Live payment state per stop order — reflects payments entered on other
   // devices after the trip started.
   const db = await getDb();
-  const orderIds = trip.stops.map((stop) => stop.orderId);
+  const orderIds = trip.stops.flatMap((stop) => stop.orders.map((order) => order.orderId));
   const [orders, payments] = await Promise.all([
     db
       .collection<OrderDocument>('orders')
@@ -81,34 +81,38 @@ export default async function ActiveTripPage() {
       lng: trip.originSnapshot.lng,
       googleMapsUrl: trip.originSnapshot.googleMapsUrl,
     },
-    stops: trip.stops.map((stop) => {
-      const paid = paidByOrder.get(stop.orderId.toString()) ?? 0;
-      return {
-        stopId: stop.stopId,
-        orderId: stop.orderId.toString(),
-        sequence: stop.sequence,
-        status: stop.status,
-        orderNumber: stop.orderNumber,
-        customerName: stop.customerName,
-        customerPhone: stop.customerPhone,
-        addressText: stop.addressText,
-        formattedAddress: stop.formattedAddress,
-        googleMapsUrl: stop.googleMapsUrl,
-        lat: stop.lat,
-        lng: stop.lng,
-        unit: stop.unit,
-        deliveryInstructions: stop.deliveryInstructions,
-        itemsSummary: stop.itemsSummary,
-        items: itemsByOrder.get(stop.orderId.toString()) ?? [],
-        totalCents: stop.totalCents,
-        paidCents: paid,
-        balanceCents: stop.totalCents - paid,
-        requestedWindow: stop.requestedWindow,
-        exceptionType: stop.exceptionType,
-        exceptionReason: stop.exceptionReason,
-        completedAt: stop.completedAt?.toISOString(),
-      };
-    }),
+    stops: trip.stops.map((stop) => ({
+      stopId: stop.stopId,
+      sequence: stop.sequence,
+      locationKey: stop.locationKey,
+      addressText: stop.addressText,
+      formattedAddress: stop.formattedAddress,
+      googleMapsUrl: stop.googleMapsUrl,
+      lat: stop.lat,
+      lng: stop.lng,
+      orders: stop.orders.map((entry) => {
+        const paid = paidByOrder.get(entry.orderId.toString()) ?? 0;
+        return {
+          orderId: entry.orderId.toString(),
+          orderNumber: entry.orderNumber,
+          customerName: entry.customerName,
+          customerPhone: entry.customerPhone,
+          unit: entry.unit,
+          deliveryInstructions: entry.deliveryInstructions,
+          itemsSummary: entry.itemsSummary,
+          items: itemsByOrder.get(entry.orderId.toString()) ?? [],
+          totalCents: entry.totalCents,
+          paidCents: paid,
+          balanceCents: entry.totalCents - paid,
+          requestedWindow: entry.requestedWindow,
+          status: entry.status,
+          outcome: entry.outcome,
+          exceptionType: entry.exceptionType,
+          exceptionReason: entry.exceptionReason,
+          completedAt: entry.completedAt?.toISOString(),
+        };
+      }),
+    })),
   };
 
   return <ActiveTrip trip={serialized} />;

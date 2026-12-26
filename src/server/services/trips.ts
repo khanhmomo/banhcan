@@ -13,12 +13,14 @@ import type {
   PaymentEventDocument,
   TripDocument,
   TripStop,
+  TripStopOrder,
 } from '@/server/db/types';
 import { getRoutingProvider } from '@/server/routing';
 import type { OptimizeResult, RoutablePoint } from '@/server/routing/types';
 import { writeAudit } from '@/server/services/audit';
 import { conflict, notFound, ServiceError } from '@/server/services/errors';
 import { isRoutable } from '@/server/services/locations';
+import { normalizeLocationName } from '@/lib/location-text';
 import {
   insertPaymentWithLedgerLock,
   netPaymentCents,
@@ -37,6 +39,35 @@ function tripsCollection(db: Db) {
 
 function ordersCollection(db: Db) {
   return db.collection<OrderDocument>('orders');
+}
+
+// ---------------------------------------------------------------------------
+// Location grouping identity
+// ---------------------------------------------------------------------------
+
+/**
+ * Stable identity of a physical delivery location, used to group orders
+ * into shared stops. Never raw string equality alone: a verified Place ID
+ * is the strongest identity, then coordinates (~11m precision), then the
+ * normalized formatted address, then the normalized original text. This
+ * ordering prefers over-splitting over incorrectly merging distinct
+ * locations.
+ */
+export function locationKeyFor(snapshot: {
+  text: string;
+  placeId?: string;
+  lat?: number;
+  lng?: number;
+  formattedAddress?: string;
+}): string {
+  if (snapshot.placeId) return `pid:${snapshot.placeId}`;
+  if (snapshot.lat !== undefined && snapshot.lng !== undefined) {
+    return `geo:${snapshot.lat.toFixed(4)},${snapshot.lng.toFixed(4)}`;
+  }
+  if (snapshot.formattedAddress) {
+    return `fa:${normalizeLocationName(snapshot.formattedAddress)}`;
+  }
+  return `txt:${normalizeLocationName(snapshot.text)}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -65,16 +96,11 @@ const planInputSchema = z.object({
   manualOrder: z.array(objectIdSchema).max(25).optional(),
 });
 
-export type TripProposalStop = {
+export type TripProposalOrder = {
   orderId: string;
   orderNumber: string;
   customerName: string;
   customerPhone: string;
-  addressText: string;
-  formattedAddress?: string;
-  googleMapsUrl?: string;
-  lat?: number;
-  lng?: number;
   unit?: string;
   deliveryInstructions: string;
   trays: number;
@@ -86,10 +112,20 @@ export type TripProposalStop = {
   balanceCents: number;
   windowStart?: string;
   windowEnd?: string;
+  windowWarning?: string;
+};
+
+export type TripProposalStop = {
+  locationKey: string;
+  addressText: string;
+  formattedAddress?: string;
+  googleMapsUrl?: string;
+  lat?: number;
+  lng?: number;
+  orders: TripProposalOrder[];
   legDistanceMeters?: number | null;
   legDurationSeconds?: number | null;
   etaLocal?: string;
-  windowWarning?: string;
 };
 
 export type TripProposal = {
@@ -103,6 +139,7 @@ export type TripProposal = {
     googleMapsUrl?: string;
   };
   stops: TripProposalStop[];
+  /** Flattened order ids in visit order — grouped contiguously by stop. */
   orderedIds: string[];
   totalDistanceMeters: number | null;
   totalDurationSeconds: number | null;
@@ -112,6 +149,7 @@ export type TripProposal = {
   manualSequence: boolean;
   warnings: string[];
   totals: {
+    stopCount: number;
     orderCount: number;
     trays: number;
     individuals: number;
@@ -122,11 +160,11 @@ export type TripProposal = {
 };
 
 function toPoint(snapshot: {
+  text?: string;
+  formattedAddress?: string;
   lat?: number;
   lng?: number;
   placeId?: string;
-  formattedAddress?: string;
-  text?: string;
 }): RoutablePoint {
   return {
     lat: snapshot.lat,
@@ -137,17 +175,16 @@ function toPoint(snapshot: {
 }
 
 async function loadProposalOrders(db: Db, orderIds: string[]) {
-  const ids = orderIds.map((id) => new ObjectId(id));
+  const unique = [...new Set(orderIds)];
   const orders = await ordersCollection(db)
-    .find({ _id: { $in: ids } })
+    .find({ _id: { $in: unique.map((id) => new ObjectId(id)) } })
     .toArray();
-  if (orders.length !== ids.length) throw notFound('Some orders were not found');
-  const ineligible = orders.filter((order) => !tripEligible(order));
-  if (ineligible.length > 0) {
-    throw conflict(
-      `Orders not eligible for a trip: ${ineligible.map((order) => order.orderNumber).join(', ')}`,
-    );
+  for (const order of orders) {
+    if (!tripEligible(order)) {
+      throw conflict(`Order ${order.orderNumber} is not eligible for a delivery trip`);
+    }
   }
+  if (orders.length !== unique.length) throw conflict('Some orders are missing');
   return orders;
 }
 
@@ -165,6 +202,19 @@ async function loadPaymentsMap(db: Db, orders: OrderDocument[]) {
   return map;
 }
 
+/** Group orders into unique physical stops, preserving first-appearance
+ * order of the input sequence. */
+function groupOrdersIntoStops(orders: OrderDocument[]): Map<string, OrderDocument[]> {
+  const groups = new Map<string, OrderDocument[]>();
+  for (const order of orders) {
+    const key = locationKeyFor(order.locationSnapshot!);
+    const group = groups.get(key) ?? [];
+    group.push(order);
+    groups.set(key, group);
+  }
+  return groups;
+}
+
 function buildProposal(
   orders: OrderDocument[],
   paidByOrder: Map<string, number>,
@@ -175,103 +225,120 @@ function buildProposal(
   const byId = new Map(orders.map((order) => [order._id.toString(), order]));
   const now = new Date();
   let elapsed = 0;
-  const stops: TripProposalStop[] = result.orderedKeys.map((key, index) => {
-    const order = byId.get(key)!;
-    const leg = result.legs.find((candidate) => candidate.arriveStopKey === key);
+
+  // orderedKeys are location keys — one per unique stop.
+  const stops: TripProposalStop[] = result.orderedKeys.map((locationKey) => {
+    const leg = result.legs.find((candidate) => candidate.arriveStopKey === locationKey);
     if (leg?.durationSeconds != null) elapsed += leg.durationSeconds;
     const eta = leg?.durationSeconds != null ? new Date(now.getTime() + elapsed * 1000) : null;
     if (leg?.durationSeconds != null) elapsed += SERVICE_SECONDS_PER_STOP;
-    const paid = paidByOrder.get(key) ?? 0;
-    const total = orderTotalCents(order);
-    const allergyNotes = order.items
-      .filter((item) => item.allergyFlag)
-      .map((item) => item.note || item.productName);
-    const customNotes = order.items
-      .filter((item) => item.note && !item.allergyFlag)
-      .map((item) => `${item.productName}: ${item.note}`);
 
-    let windowWarning: string | undefined;
-    if (eta && order.requestedWindow?.endLocal) {
-      const [hours, minutes] = order.requestedWindow.endLocal.split(':').map(Number);
-      const endMinutes = hours * 60 + minutes;
-      const [etaHours, etaMins] = chicagoTimeHHmm(eta).split(':').map(Number);
-      const etaMinutes = etaHours * 60 + etaMins;
-      // ETA is computed in server-local terms; both are approximate — warn
-      // only when clearly past the requested window end.
-      if (etaMinutes > endMinutes + 15) {
-        windowWarning = `Dự kiến đến trễ hơn khung giờ khách hẹn (${order.requestedWindow.startLocal}–${order.requestedWindow.endLocal})`;
+    const groupedIds = locationKey.split('::');
+    const first = byId.get(groupedIds[0]!)!;
+    const location = first.locationSnapshot!;
+
+    const proposalOrders: TripProposalOrder[] = groupedIds.map((orderId) => {
+      const order = byId.get(orderId)!;
+      const paid = paidByOrder.get(orderId) ?? 0;
+      const total = orderTotalCents(order);
+      let windowWarning: string | undefined;
+      if (eta && order.requestedWindow?.endLocal) {
+        const [hours, minutes] = order.requestedWindow.endLocal.split(':').map(Number);
+        const endMinutes = hours * 60 + minutes;
+        const [etaHours, etaMins] = chicagoTimeHHmm(eta).split(':').map(Number);
+        const etaMinutes = etaHours * 60 + etaMins;
+        if (etaMinutes > endMinutes + 15) {
+          windowWarning = `Dự kiến đến trễ hơn khung giờ khách hẹn (${order.requestedWindow.startLocal}–${order.requestedWindow.endLocal})`;
+        }
       }
-    }
+      return {
+        orderId,
+        orderNumber: order.orderNumber,
+        customerName: order.customerSnapshot.displayName,
+        customerPhone: order.customerSnapshot.phoneE164,
+        unit: order.locationSnapshot!.unit,
+        deliveryInstructions: order.deliveryInstructions,
+        trays: order.items.filter((item) => item.productSku === 'TRAY').length,
+        individuals: order.items.filter((item) => item.productSku === 'INDIVIDUAL').length,
+        allergyNotes: order.items
+          .filter((item) => item.allergyFlag)
+          .map((item) => item.note || item.productName),
+        customNotes: order.items
+          .filter((item) => item.note && !item.allergyFlag)
+          .map((item) => `${item.productName}: ${item.note}`),
+        totalCents: total,
+        paidCents: paid,
+        balanceCents: total - paid,
+        windowStart: order.requestedWindow?.startLocal,
+        windowEnd: order.requestedWindow?.endLocal,
+        windowWarning,
+      };
+    });
 
-    const location = order.locationSnapshot!;
     return {
-      orderId: key,
-      orderNumber: order.orderNumber,
-      customerName: order.customerSnapshot.displayName,
-      customerPhone: order.customerSnapshot.phoneE164,
+      locationKey: locationKeyFor(location),
       addressText: location.text,
       formattedAddress: location.formattedAddress,
       googleMapsUrl: location.googleMapsUrl,
       lat: location.lat,
       lng: location.lng,
-      unit: location.unit,
-      deliveryInstructions: order.deliveryInstructions,
-      trays: order.items.filter((item) => item.productSku === 'TRAY').length,
-      individuals: order.items.filter((item) => item.productSku === 'INDIVIDUAL').length,
-      allergyNotes,
-      customNotes,
-      totalCents: total,
-      paidCents: paid,
-      balanceCents: total - paid,
-      windowStart: order.requestedWindow?.startLocal,
-      windowEnd: order.requestedWindow?.endLocal,
+      orders: proposalOrders,
       legDistanceMeters: leg?.distanceMeters,
       legDurationSeconds: leg?.durationSeconds,
       etaLocal: eta ? chicagoTimeHHmm(eta) : undefined,
-      windowWarning,
-      ...(index === -1 ? {} : {}),
     };
   });
 
   const warnings: string[] = [...result.warnings];
-  const windowed = stops.filter((stop) => stop.windowWarning);
+  const allOrders = stops.flatMap((stop) => stop.orders);
+  const windowed = allOrders.filter((order) => order.windowWarning);
   if (windowed.length > 0) {
     warnings.push(
-      `Cảnh báo khung giờ: ${windowed.map((stop) => stop.customerName).join(', ')} có thể đến trễ hơn giờ khách hẹn.`,
+      `Cảnh báo khung giờ: ${windowed.map((order) => order.customerName).join(', ')} có thể đến trễ hơn giờ khách hẹn.`,
     );
   }
-  // Conflicting windows: two tight windows starting within one service+travel
-  // gap of each other at different addresses.
-  const timedStops = stops.filter((stop) => stop.windowStart && stop.windowEnd);
-  for (let a = 0; a < timedStops.length; a += 1) {
-    for (let b = a + 1; b < timedStops.length; b += 1) {
-      const first = timedStops[a]!;
-      const second = timedStops[b]!;
+  // Conflicting windows across different stops at the same time.
+  const timedEntries = stops
+    .filter((stop) => stop.orders.some((order) => order.windowStart && order.windowEnd))
+    .map((stop) => ({
+      addressText: stop.addressText,
+      names: stop.orders
+        .filter((order) => order.windowStart && order.windowEnd)
+        .map((order) => order.customerName)
+        .join(', '),
+      windowStart: stop.orders.find((order) => order.windowStart)?.windowStart,
+      windowEnd: stop.orders.find((order) => order.windowEnd)?.windowEnd,
+    }));
+  for (let a = 0; a < timedEntries.length; a += 1) {
+    for (let b = a + 1; b < timedEntries.length; b += 1) {
+      const first = timedEntries[a]!;
+      const second = timedEntries[b]!;
       if (
         first.windowStart === second.windowStart &&
         first.windowEnd === second.windowEnd &&
         first.addressText !== second.addressText
       ) {
         warnings.push(
-          `${first.customerName} và ${second.customerName} hẹn cùng khung giờ ${first.windowStart}–${first.windowEnd} — không thể đến cả hai cùng lúc.`,
+          `${first.names} và ${second.names} hẹn cùng khung giờ ${first.windowStart}–${first.windowEnd} — không thể đến cả hai cùng lúc.`,
         );
       }
     }
   }
 
   const totals = {
-    orderCount: stops.length,
-    trays: stops.reduce((sum, stop) => sum + stop.trays, 0),
-    individuals: stops.reduce((sum, stop) => sum + stop.individuals, 0),
-    collectedCents: stops.reduce((sum, stop) => sum + stop.paidCents, 0),
-    outstandingCents: stops.reduce((sum, stop) => sum + Math.max(stop.balanceCents, 0), 0),
+    stopCount: stops.length,
+    orderCount: allOrders.length,
+    trays: allOrders.reduce((sum, order) => sum + order.trays, 0),
+    individuals: allOrders.reduce((sum, order) => sum + order.individuals, 0),
+    collectedCents: allOrders.reduce((sum, order) => sum + order.paidCents, 0),
+    outstandingCents: allOrders.reduce((sum, order) => sum + Math.max(order.balanceCents, 0), 0),
   };
 
   return {
     businessDate: input.businessDate,
     origin,
     stops,
-    orderedIds: result.orderedKeys,
+    orderedIds: stops.flatMap((stop) => stop.orders.map((order) => order.orderId)),
     totalDistanceMeters: result.totalDistanceMeters,
     totalDurationSeconds: result.totalDurationSeconds,
     polyline: result.polyline,
@@ -355,10 +422,11 @@ async function requireRoutableOrigin(db: Db): Promise<TripProposal['origin']> {
 }
 
 /**
- * Plan a trip: validate eligibility, resolve the origin, and compute a
- * proposed route through the configured provider. Nothing is persisted.
- * When manualOrder is supplied, the given order is kept and real road costs
- * are computed for that exact sequence (respectOrder).
+ * Plan a trip: validate eligibility, resolve the origin, group orders into
+ * unique delivery stops, and optimize the stop sequence through the
+ * configured provider. Nothing is persisted. When manualOrder is supplied,
+ * the given order is kept and real road costs are computed for that exact
+ * sequence (respectOrder).
  */
 export async function planTrip(actor: Session, rawInput: unknown): Promise<TripProposal> {
   const input = planInputSchema.parse(rawInput);
@@ -383,15 +451,23 @@ export async function planTrip(actor: Session, rawInput: unknown): Promise<TripP
     throw conflict('Manual sequence must include every selected order exactly once');
   }
 
+  // Route optimization runs over unique physical stops, not individual
+  // orders: five customers at Chợ Tân Bình are one destination. The optimize
+  // key encodes the location identity plus the grouped order ids so the
+  // result maps back to the group.
+  const groups = groupOrdersIntoStops(orderList);
+  const optimizeStops = [...groups.entries()].map(([locationKey, grouped]) => ({
+    key: grouped.map((order) => order._id.toString()).join('::'),
+    point: toPoint(grouped[0]!.locationSnapshot!),
+    locationKey,
+  }));
+
   const provider = getRoutingProvider();
   let result: OptimizeResult;
   try {
     result = await provider.optimize({
       origin: toPoint({ ...origin, text: origin.text }),
-      stops: orderList.map((order) => ({
-        key: order._id.toString(),
-        point: toPoint(order.locationSnapshot!),
-      })),
+      stops: optimizeStops.map((stop) => ({ key: stop.key, point: stop.point })),
       // Traffic-aware routing requires a future departure time — a few
       // minutes of loading-the-car buffer is both valid and realistic.
       departureTime: new Date(Date.now() + 5 * 60 * 1000),
@@ -405,10 +481,7 @@ export async function planTrip(actor: Session, rawInput: unknown): Promise<TripP
     const { manualProvider } = await import('@/server/routing/manual');
     result = await manualProvider.optimize({
       origin: toPoint({ ...origin, text: origin.text }),
-      stops: orderList.map((order) => ({
-        key: order._id.toString(),
-        point: toPoint(order.locationSnapshot!),
-      })),
+      stops: optimizeStops.map((stop) => ({ key: stop.key, point: stop.point })),
       departureTime: new Date(Date.now() + 5 * 60 * 1000),
       respectOrder: true,
     });
@@ -458,10 +531,42 @@ export async function getActiveTrip() {
   return tripsCollection(db).findOne({ activeKey: 'active', deletedAt: { $exists: false } });
 }
 
+/** Build the immutable per-order snapshot embedded in a stop. */
+function stopOrderSnapshot(
+  order: OrderDocument,
+  paidAtStartCents: number,
+): TripStopOrder {
+  return {
+    orderId: order._id,
+    orderNumber: order.orderNumber,
+    customerName: order.customerSnapshot.displayName,
+    customerPhone: order.customerSnapshot.phoneE164,
+    unit: order.locationSnapshot?.unit,
+    deliveryInstructions: order.deliveryInstructions,
+    itemsSummary: {
+      trays: order.items.filter((item) => item.productSku === 'TRAY').length,
+      individuals: order.items.filter((item) => item.productSku === 'INDIVIDUAL').length,
+      allergyNotes: order.items
+        .filter((item) => item.allergyFlag)
+        .map((item) => item.note || item.productName),
+      customNotes: order.items
+        .filter((item) => item.note && !item.allergyFlag)
+        .map((item) => `${item.productName}: ${item.note}`),
+    },
+    totalCents: orderTotalCents(order),
+    paidAtStartCents,
+    requestedWindow: order.requestedWindow
+      ? { startLocal: order.requestedWindow.startLocal, endLocal: order.requestedWindow.endLocal }
+      : undefined,
+    status: 'pending' as const,
+  };
+}
+
 /**
- * Atomically claim orders and persist the confirmed trip. The partial unique
- * index on activeKey enforces one active trip globally — a concurrent or
- * duplicate start fails cleanly. Idempotent via creationIdempotencyKey.
+ * Atomically claim orders and persist the confirmed trip. Orders sharing a
+ * physical location become one stop. The partial unique index on activeKey
+ * enforces one active trip globally — a concurrent or duplicate start fails
+ * cleanly. Idempotent via creationIdempotencyKey.
  */
 export async function startTrip(actor: Session, rawInput: unknown) {
   const input = startInputSchema.parse(rawInput);
@@ -478,47 +583,33 @@ export async function startTrip(actor: Session, rawInput: unknown) {
   });
   if (existingKey) return { tripId: existingKey._id.toString(), replayed: true as const };
 
-  const orders = await loadProposalOrders(db, input.orderedIds);
-  if (orders.length !== input.orderedIds.length) throw conflict('Some orders are missing');
+  const orderedList = input.orderedIds.map((id) => id);
+  const orders = await loadProposalOrders(db, orderedList);
+  if (orders.length !== new Set(orderedList).size) throw conflict('Some orders are missing');
   const paidAtStart = await loadPaymentsMap(db, orders);
 
-  // Build stop snapshots in the confirmed sequence.
+  // Build grouped stop snapshots in the confirmed sequence. The input order
+  // comes from the accepted proposal, already contiguous by location —
+  // grouping is recomputed deterministically regardless.
   const byId = new Map(orders.map((order) => [order._id.toString(), order]));
+  const sequencedOrders = orderedList.map((id) => byId.get(id)!);
+  const groups = groupOrdersIntoStops(sequencedOrders);
   const now = new Date();
-  const stops: TripStop[] = input.orderedIds.map((id, index) => {
-    const order = byId.get(id)!;
-    const location = order.locationSnapshot!;
+  const stops: TripStop[] = [...groups.entries()].map(([locationKey, grouped], index) => {
+    const location = grouped[0]!.locationSnapshot!;
     return {
       stopId: crypto.randomUUID(),
-      orderId: order._id,
       sequence: index,
-      status: 'pending' as const,
-      orderNumber: order.orderNumber,
-      customerName: order.customerSnapshot.displayName,
-      customerPhone: order.customerSnapshot.phoneE164,
+      locationKey,
       addressText: location.text,
       formattedAddress: location.formattedAddress,
       googleMapsUrl: location.googleMapsUrl,
       placeId: location.placeId,
       lat: location.lat,
       lng: location.lng,
-      unit: location.unit,
-      deliveryInstructions: order.deliveryInstructions,
-      itemsSummary: {
-        trays: order.items.filter((item) => item.productSku === 'TRAY').length,
-        individuals: order.items.filter((item) => item.productSku === 'INDIVIDUAL').length,
-        allergyNotes: order.items
-          .filter((item) => item.allergyFlag)
-          .map((item) => item.note || item.productName),
-        customNotes: order.items
-          .filter((item) => item.note && !item.allergyFlag)
-          .map((item) => `${item.productName}: ${item.note}`),
-      },
-      totalCents: orderTotalCents(order),
-      paidAtStartCents: paidAtStart.get(id) ?? 0,
-      requestedWindow: order.requestedWindow
-        ? { startLocal: order.requestedWindow.startLocal, endLocal: order.requestedWindow.endLocal }
-        : undefined,
+      orders: grouped.map((order) =>
+        stopOrderSnapshot(order, paidAtStart.get(order._id.toString()) ?? 0),
+      ),
     };
   });
 
@@ -543,7 +634,6 @@ export async function startTrip(actor: Session, rawInput: unknown) {
           },
           { session },
         );
-        // tripId is written per-order below in one pass; see note.
         if (claim.matchedCount === 0) {
           throw conflict(`Order ${order.orderNumber} is no longer available for a trip`);
         }
@@ -621,39 +711,50 @@ async function loadTrip(db: Db, tripIdInput: unknown) {
   return trip;
 }
 
-const completeInputSchema = z.object({
+/** Every order entry across every stop of the trip. */
+function allStopOrders(trip: TripDocument) {
+  return trip.stops.flatMap((stop) => stop.orders);
+}
+
+/** True when no order in the trip remains pending. */
+function allOrdersResolved(stops: TripStop[]): boolean {
+  return stops.every((stop) => stop.orders.every((order) => order.status !== 'pending'));
+}
+
+const completeOrderInputSchema = z.object({
   tripId: objectIdSchema,
   stopId: z.string().min(8).max(120),
+  orderId: objectIdSchema,
+  outcome: z.enum(['delivered_paid', 'delivered_unpaid']),
+  paymentMethod: z.enum(['cash', 'zelle', 'venmo', 'other']).optional(),
   expectedVersion: z.number().int().min(1),
   idempotencyKey: z.string().trim().min(8).max(120),
-  payment: z
-    .object({
-      amountCents: z.number().int().min(1).max(10_000_000),
-      method: z.enum(['cash', 'zelle', 'venmo', 'other']),
-    })
-    .optional(),
-  confirmUnpaid: z.boolean().default(false),
 });
 
 /**
- * Confirm a delivery: validate trip+order state, optionally record a payment
- * through the existing ledger lock, mark the order delivered, and advance the
- * trip — all in one transaction. Duplicate taps/retries are replayed
- * harmlessly via the stop's completion idempotency key.
+ * Complete one order at a stop — independently of every other order in the
+ * trip. 'delivered_paid' collects the full outstanding balance with the
+ * chosen method (no payment is created when the order is already fully
+ * paid); 'delivered_unpaid' marks the food as handed over while the balance
+ * stays open, confirmable later even after the trip ends. Delivery and
+ * payment are recorded atomically; replays are idempotent.
  */
-export async function completeStop(actor: Session, rawInput: unknown) {
-  const input = completeInputSchema.parse(rawInput);
+export async function completeStopOrder(actor: Session, rawInput: unknown) {
+  const input = completeOrderInputSchema.parse(rawInput);
   const client = await getMongoClientPromise();
   const db = await getDb();
 
   const trip = await loadTrip(db, input.tripId);
   const stop = trip.stops.find((candidate) => candidate.stopId === input.stopId);
   if (!stop) throw notFound('Stop not found');
+  const entry = stop.orders.find((candidate) => candidate.orderId.toString() === input.orderId);
+  if (!entry) throw notFound('Order not found at this stop');
 
-  // Idempotent replay: the stop already completed with this exact key.
-  if (stop.status === 'delivered' && stop.completionIdempotencyKey === input.idempotencyKey) {
+  // Idempotent replay: same key already completed this exact entry.
+  if (entry.status === 'delivered' && entry.completionIdempotencyKey === input.idempotencyKey) {
     return { replayed: true as const };
   }
+
   const now = new Date();
   const session = client.startSession();
   try {
@@ -662,49 +763,58 @@ export async function completeStop(actor: Session, rawInput: unknown) {
       if (!freshTrip) throw notFound('Trip not found');
       if (freshTrip.status === 'closed') throw conflict('Trip is already closed');
       const freshStop = freshTrip.stops.find((candidate) => candidate.stopId === input.stopId);
-      if (!freshStop) throw notFound('Stop not found');
-      if (freshStop.status === 'delivered') {
-        throw conflict('This stop is already delivered. Refresh to see the latest state.');
+      const freshEntry = freshStop?.orders.find(
+        (candidate) => candidate.orderId.toString() === input.orderId,
+      );
+      if (!freshEntry) throw notFound('Order not found at this stop');
+      if (freshEntry.status === 'delivered') {
+        throw conflict('This order is already delivered. Refresh to see the latest state.');
+      }
+      if (freshEntry.status !== 'pending') {
+        throw conflict('This order is no longer pending at this stop.');
       }
 
-      const order = await ordersCollection(db).findOne({ _id: freshStop.orderId }, { session });
+      const order = await ordersCollection(db).findOne(
+        { _id: freshEntry.orderId },
+        { session },
+      );
       if (!order) throw notFound('Order not found');
       if (order.deletedAt) throw conflict('Cannot complete delivery on a deleted order');
       if (order.state !== 'assigned' || !order.tripId?.equals(trip._id)) {
         throw conflict('Order is no longer assigned to this trip');
       }
 
-      if (input.payment) {
-        await insertPaymentWithLedgerLock({
-          db,
-          session,
-          actor,
-          input: {
-            orderId: order._id,
-            tripId: trip._id,
-            kind: 'receipt',
-            cents: input.payment.amountCents,
-            method: input.payment.method,
-            receivedAt: now,
-            idempotencyKey: `${input.idempotencyKey}-payment`,
-          },
-        });
-      }
-
-      // Balance-aware unpaid confirmation: completing with money still owed
-      // (nothing collected, or a partial payment) requires explicit opt-in.
-      // Fully paid orders complete without it.
-      const events = await db
-        .collection<PaymentEventDocument>('paymentEvents')
-        .find({ orderId: order._id }, { session })
-        .toArray();
-      const netPaid = netPaymentCents(events);
-      const balance = orderTotalCents(order) - netPaid;
-      if (balance > 0 && !input.confirmUnpaid) {
-        throw new ServiceError(
-          'Confirming delivery without full payment requires explicit confirmation',
-          'validation',
-        );
+      // Payment semantics: collect exactly the remaining balance, never
+      // duplicate. The ledger lock plus the deterministic idempotency key
+      // make repeated taps safe.
+      if (input.outcome === 'delivered_paid') {
+        const events = await db
+          .collection<PaymentEventDocument>('paymentEvents')
+          .find({ orderId: order._id }, { session })
+          .toArray();
+        const balance = orderTotalCents(order) - netPaymentCents(events);
+        if (balance > 0) {
+          if (!input.paymentMethod) {
+            throw new ServiceError(
+              'Chọn hình thức thanh toán để xác nhận đã thu tiền.',
+              'validation',
+            );
+          }
+          await insertPaymentWithLedgerLock({
+            db,
+            session,
+            actor,
+            input: {
+              orderId: order._id,
+              tripId: trip._id,
+              kind: 'receipt',
+              cents: balance,
+              method: input.paymentMethod,
+              receivedAt: now,
+              idempotencyKey: `${input.idempotencyKey}-payment`,
+            },
+          });
+        }
       }
 
       const orderUpdate = await ordersCollection(db).updateOne(
@@ -728,20 +838,28 @@ export async function completeStop(actor: Session, rawInput: unknown) {
         candidate.stopId === input.stopId
           ? {
               ...candidate,
-              status: 'delivered' as const,
-              completedAt: now,
-              completionIdempotencyKey: input.idempotencyKey,
+              orders: candidate.orders.map((orderEntry) =>
+                orderEntry.orderId.toString() === input.orderId
+                  ? {
+                      ...orderEntry,
+                      status: 'delivered' as const,
+                      outcome: input.outcome,
+                      completedAt: now,
+                      completionIdempotencyKey: input.idempotencyKey,
+                    }
+                  : orderEntry,
+              ),
             }
           : candidate,
       );
-      const allResolved = stops.every((candidate) => candidate.status !== 'pending');
+      const resolved = allOrdersResolved(stops);
       const tripUpdate = await tripsCollection(db).updateOne(
         { _id: trip._id, version: input.expectedVersion },
         {
           $set: {
             stops: stops as TripStop[],
             updatedAt: now,
-            ...(allResolved ? { status: 'returning' as const, returnedAt: now } : {}),
+            ...(resolved ? { status: 'returning' as const, returnedAt: now } : {}),
           },
           $inc: { version: 1 },
         },
@@ -754,7 +872,7 @@ export async function completeStop(actor: Session, rawInput: unknown) {
         db,
         actor,
         {
-          action: 'trip.completeStop',
+          action: 'trip.completeStopOrder',
           entityType: 'trip',
           entityId: trip._id.toString(),
           changedFields: ['stops'],
@@ -768,95 +886,135 @@ export async function completeStop(actor: Session, rawInput: unknown) {
   return { replayed: false as const };
 }
 
-const exceptionInputSchema = z.object({
+const deferInputSchema = z.object({
   tripId: objectIdSchema,
   stopId: z.string().min(8).max(120),
-  expectedVersion: z.number().int().min(1),
+  orderIds: z.array(objectIdSchema).min(1).max(25),
   reason: z.string().trim().max(300).default(''),
-});
-
-/** Temporarily skip a stop — it remains in the trip and can be resumed. */
-export async function skipStop(actor: Session, rawInput: unknown) {
-  const input = exceptionInputSchema.parse(rawInput);
-  const db = await getDb();
-  const trip = await loadTrip(db, input.tripId);
-  const stop = trip.stops.find((candidate) => candidate.stopId === input.stopId);
-  if (!stop) throw notFound('Stop not found');
-  if (stop.status !== 'pending') throw conflict('Only pending stops can be skipped');
-  const now = new Date();
-  const result = await tripsCollection(db).updateOne(
-    { _id: trip._id, version: input.expectedVersion },
-    {
-      $set: {
-        stops: trip.stops.map((candidate) =>
-          candidate.stopId === input.stopId
-            ? {
-                ...candidate,
-                status: 'skipped' as const,
-                exceptionType: 'skipped' as const,
-                exceptionReason: input.reason || undefined,
-              }
-            : candidate,
-        ),
-        updatedAt: now,
-      },
-      $inc: { version: 1 },
-    },
-  );
-  if (result.matchedCount === 0) throw conflict('Trip changed concurrently. Refresh and retry.');
-  await writeAudit(db, actor, {
-    action: 'trip.skipStop',
-    entityType: 'trip',
-    entityId: trip._id.toString(),
-    changedFields: ['stops'],
-  });
-}
-
-/** Resume a skipped stop back to pending. */
-export async function resumeStop(actor: Session, rawInput: unknown) {
-  const input = exceptionInputSchema.parse(rawInput);
-  const db = await getDb();
-  const trip = await loadTrip(db, input.tripId);
-  const stop = trip.stops.find((candidate) => candidate.stopId === input.stopId);
-  if (!stop) throw notFound('Stop not found');
-  if (stop.status !== 'skipped') throw conflict('Only skipped stops can be resumed');
-  const now = new Date();
-  const result = await tripsCollection(db).updateOne(
-    { _id: trip._id, version: input.expectedVersion },
-    {
-      $set: {
-        stops: trip.stops.map((candidate) => {
-          if (candidate.stopId !== input.stopId) return candidate;
-          const { exceptionType, exceptionReason, ...rest } = candidate;
-          void exceptionType;
-          void exceptionReason;
-          return { ...rest, status: 'pending' as const };
-        }),
-        updatedAt: now,
-      },
-      $inc: { version: 1 },
-    },
-  );
-  if (result.matchedCount === 0) throw conflict('Trip changed concurrently. Refresh and retry.');
-  await writeAudit(db, actor, {
-    action: 'trip.resumeStop',
-    entityType: 'trip',
-    entityId: trip._id.toString(),
-    changedFields: ['stops'],
-  });
-}
-
-const returnInputSchema = exceptionInputSchema.extend({
-  exceptionType: z.enum(['customer_unavailable', 'incorrect_address', 'returned']),
+  expectedVersion: z.number().int().min(1),
 });
 
 /**
- * Return an undelivered order. The stop closes as returned; the order goes
- * back to open state but is NOT eligible for trips again — it carries a
- * deliveryReturn marker requiring kitchen review before release. Never
- * silently marked delivered.
+ * Defer one or more orders at a stop ("Hẹn lại"): the entries remain in the
+ * trip as historical records with status 'deferred', while the orders
+ * themselves are released — back to open state, trip assignment and lock
+ * cleared — so they can join a future trip. Kitchen, packaging, payment,
+ * and customer data are all preserved; nothing is canceled or refunded.
+ * Atomic across the whole batch.
  */
-export async function returnStop(actor: Session, rawInput: unknown) {
+export async function deferStopOrders(actor: Session, rawInput: unknown) {
+  const input = deferInputSchema.parse(rawInput);
+  const client = await getMongoClientPromise();
+  const db = await getDb();
+  const trip = await loadTrip(db, input.tripId);
+  const stop = trip.stops.find((candidate) => candidate.stopId === input.stopId);
+  if (!stop) throw notFound('Stop not found');
+
+  const now = new Date();
+  const session = client.startSession();
+  try {
+    await session.withTransaction(async () => {
+      const freshTrip = await tripsCollection(db).findOne({ _id: trip._id }, { session });
+      if (!freshTrip) throw notFound('Trip not found');
+      if (freshTrip.status === 'closed') throw conflict('Trip is already closed');
+      const freshStop = freshTrip.stops.find((candidate) => candidate.stopId === input.stopId);
+      if (!freshStop) throw notFound('Stop not found');
+
+      for (const orderId of input.orderIds) {
+        const entry = freshStop.orders.find((candidate) => candidate.orderId.toString() === orderId);
+        if (!entry) throw notFound('Order not found at this stop');
+        if (entry.status !== 'pending') {
+          throw conflict('Only pending orders can be deferred');
+        }
+        const order = await ordersCollection(db).findOne(
+          { _id: new ObjectId(orderId) },
+          { session },
+        );
+        if (!order) throw notFound('Order not found');
+        if (order.state !== 'assigned' || !order.tripId?.equals(trip._id)) {
+          throw conflict('Order is no longer assigned to this trip');
+        }
+        // Release the assignment lock — the order is eligible again.
+        await ordersCollection(db).updateOne(
+          { _id: order._id },
+          {
+            $set: { state: 'open' as const, updatedAt: now, updatedBy: actor.device },
+            $unset: { tripId: '' },
+            $inc: { version: 1 },
+          },
+          { session },
+        );
+      }
+
+      const deferredSet = new Set(input.orderIds);
+      const stops = freshTrip.stops.map((candidate) =>
+        candidate.stopId === input.stopId
+          ? {
+              ...candidate,
+              orders: candidate.orders.map((orderEntry) =>
+                deferredSet.has(orderEntry.orderId.toString())
+                  ? {
+                      ...orderEntry,
+                      status: 'deferred' as const,
+                      completedAt: now,
+                      exceptionType: 'deferred' as const,
+                      exceptionReason: input.reason.trim() || undefined,
+                    }
+                  : orderEntry,
+              ),
+            }
+          : candidate,
+      );
+      const resolved = allOrdersResolved(stops);
+      const tripUpdate = await tripsCollection(db).updateOne(
+        { _id: trip._id, version: input.expectedVersion },
+        {
+          $set: {
+            stops,
+            updatedAt: now,
+            ...(resolved ? { status: 'returning' as const, returnedAt: now } : {}),
+          },
+          $inc: { version: 1 },
+        },
+        { session },
+      );
+      if (tripUpdate.matchedCount === 0) {
+        throw conflict('Trip changed concurrently. Refresh and retry.');
+      }
+      await writeAudit(
+        db,
+        actor,
+        {
+          action: 'trip.deferStopOrders',
+          entityType: 'trip',
+          entityId: trip._id.toString(),
+          changedFields: ['stops'],
+        },
+        session,
+      );
+    });
+  } finally {
+    await session.endSession();
+  }
+}
+
+const returnInputSchema = z.object({
+  tripId: objectIdSchema,
+  stopId: z.string().min(8).max(120),
+  orderId: objectIdSchema,
+  expectedVersion: z.number().int().min(1),
+  reason: z.string().trim().max(300).default(''),
+  exceptionType: z.enum(['customer_unavailable', 'incorrect_address']).default(
+    'customer_unavailable',
+  ),
+});
+
+/**
+ * Return an order for kitchen review — the food physically comes back and
+ * the kitchen decides whether it can be re-delivered. Distinct from
+ * deferral, which simply re-queues the order for a future trip.
+ */
+export async function returnStopOrder(actor: Session, rawInput: unknown) {
   const input = returnInputSchema.parse(rawInput);
   if (!input.reason.trim()) {
     throw new ServiceError('A reason is required when returning an order', 'validation');
@@ -866,15 +1024,15 @@ export async function returnStop(actor: Session, rawInput: unknown) {
   const trip = await loadTrip(db, input.tripId);
   const stop = trip.stops.find((candidate) => candidate.stopId === input.stopId);
   if (!stop) throw notFound('Stop not found');
-  if (stop.status !== 'pending' && stop.status !== 'skipped') {
-    throw conflict('Only unresolved stops can be returned');
-  }
+  const entry = stop.orders.find((candidate) => candidate.orderId.toString() === input.orderId);
+  if (!entry) throw notFound('Order not found at this stop');
+  if (entry.status !== 'pending') throw conflict('Only pending orders can be returned');
 
   const now = new Date();
   const session = client.startSession();
   try {
     await session.withTransaction(async () => {
-      const order = await ordersCollection(db).findOne({ _id: stop.orderId }, { session });
+      const order = await ordersCollection(db).findOne({ _id: entry.orderId }, { session });
       if (!order) throw notFound('Order not found');
       if (order.state !== 'assigned') throw conflict('Order is no longer assigned to this trip');
       await ordersCollection(db).updateOne(
@@ -897,21 +1055,28 @@ export async function returnStop(actor: Session, rawInput: unknown) {
         candidate.stopId === input.stopId
           ? {
               ...candidate,
-              status: 'returned' as const,
-              completedAt: now,
-              exceptionType: input.exceptionType,
-              exceptionReason: input.reason.trim(),
+              orders: candidate.orders.map((orderEntry) =>
+                orderEntry.orderId.toString() === input.orderId
+                  ? {
+                      ...orderEntry,
+                      status: 'returned' as const,
+                      completedAt: now,
+                      exceptionType: input.exceptionType,
+                      exceptionReason: input.reason.trim(),
+                    }
+                  : orderEntry,
+              ),
             }
           : candidate,
       );
-      const allResolved = stops.every((candidate) => candidate.status !== 'pending');
+      const resolved = allOrdersResolved(stops);
       const tripUpdate = await tripsCollection(db).updateOne(
         { _id: trip._id, version: input.expectedVersion },
         {
           $set: {
             stops,
             updatedAt: now,
-            ...(allResolved ? { status: 'returning' as const, returnedAt: now } : {}),
+            ...(resolved ? { status: 'returning' as const, returnedAt: now } : {}),
           },
           $inc: { version: 1 },
         },
@@ -923,7 +1088,7 @@ export async function returnStop(actor: Session, rawInput: unknown) {
         db,
         actor,
         {
-          action: 'trip.returnStop',
+          action: 'trip.returnStopOrder',
           entityType: 'trip',
           entityId: trip._id.toString(),
           changedFields: ['stops'],
@@ -965,8 +1130,13 @@ export async function releaseReturnedOrder(actor: Session, orderIdInput: unknown
   });
 }
 
-/** Manually reorder the remaining (unresolved) stops. Completed stops are
- * always preserved exactly. */
+/** True when a stop still has work: at least one pending order. */
+function stopUnresolved(stop: TripStop): boolean {
+  return stop.orders.some((order) => order.status === 'pending');
+}
+
+/** Manually reorder the remaining (unresolved) stops. Stops with no pending
+ * orders keep their exact positions. */
 export async function reorderStops(actor: Session, rawInput: unknown) {
   const input = z
     .object({
@@ -977,9 +1147,7 @@ export async function reorderStops(actor: Session, rawInput: unknown) {
     .parse(rawInput);
   const db = await getDb();
   const trip = await loadTrip(db, input.tripId);
-  const unresolved = trip.stops.filter(
-    (stop) => stop.status === 'pending' || stop.status === 'skipped',
-  );
+  const unresolved = trip.stops.filter(stopUnresolved);
   const unresolvedIds = new Set(unresolved.map((stop) => stop.stopId));
   const givenIds = new Set(input.orderedStopIds);
   if (unresolvedIds.size !== givenIds.size || ![...unresolvedIds].every((id) => givenIds.has(id))) {
@@ -1003,8 +1171,9 @@ export async function reorderStops(actor: Session, rawInput: unknown) {
   });
 }
 
-/** Reoptimize the remaining route. Completed stops are preserved exactly;
- * unresolved stops are re-sequenced by the provider. */
+/** Reoptimize the remaining route over unique stops. Stops without pending
+ * orders are preserved exactly; unresolved stops are re-sequenced by the
+ * provider using the trip's snapshotted origin. */
 export async function reoptimizeTrip(actor: Session, rawInput: unknown) {
   const input = z
     .object({ tripId: objectIdSchema, expectedVersion: z.number().int().min(1) })
@@ -1012,9 +1181,7 @@ export async function reoptimizeTrip(actor: Session, rawInput: unknown) {
   const db = await getDb();
   const trip = await loadTrip(db, input.tripId);
   if (trip.status === 'closed') throw conflict('Trip is closed');
-  const unresolved = trip.stops
-    .filter((stop) => stop.status === 'pending' || stop.status === 'skipped')
-    .sort((a, b) => a.sequence - b.sequence);
+  const unresolved = trip.stops.filter(stopUnresolved).sort((a, b) => a.sequence - b.sequence);
   if (unresolved.length < 2) throw conflict('Nothing to reoptimize');
 
   const provider = getRoutingProvider();
@@ -1044,7 +1211,18 @@ export async function reoptimizeTrip(actor: Session, rawInput: unknown) {
   const position = new Map(result.orderedKeys.map((key, index) => [key, index]));
   const unresolvedIds = new Set(unresolved.map((stop) => stop.stopId));
   const stops = trip.stops.map((stop) =>
-    unresolvedIds.has(stop.stopId) ? { ...stop, sequence: position.get(stop.stopId)! } : stop,
+    unresolvedIds.has(stop.stopId)
+      ? {
+          ...stop,
+          sequence: position.get(stop.stopId)!,
+          legDistanceMeters:
+            result.legs.find((leg) => leg.arriveStopKey === stop.stopId)?.distanceMeters ??
+            stop.legDistanceMeters,
+          legDurationSeconds:
+            result.legs.find((leg) => leg.arriveStopKey === stop.stopId)?.durationSeconds ??
+            stop.legDurationSeconds,
+        }
+      : stop,
   );
   const now = new Date();
   const update = await tripsCollection(db).updateOne(
@@ -1076,8 +1254,9 @@ export async function reoptimizeTrip(actor: Session, rawInput: unknown) {
 }
 
 /**
- * End the trip — explicit driver action. Refuses while pending stops remain;
- * skipped stops must be resumed or returned first.
+ * End the trip — explicit driver action. Refuses while any order at any
+ * stop remains pending: every order must be delivered, deferred, or
+ * returned first. Outstanding payments never block ending the trip.
  */
 export async function endTrip(actor: Session, rawInput: unknown) {
   const input = z
@@ -1086,13 +1265,9 @@ export async function endTrip(actor: Session, rawInput: unknown) {
   const db = await getDb();
   const trip = await loadTrip(db, input.tripId);
   if (trip.status === 'closed') return; // idempotent
-  const pendingCount = trip.stops.filter((stop) => stop.status === 'pending').length;
+  const pendingCount = allStopOrders(trip).filter((order) => order.status === 'pending').length;
   if (pendingCount > 0) {
-    throw conflict('Deliver or return every pending stop before ending the trip');
-  }
-  const skippedCount = trip.stops.filter((stop) => stop.status === 'skipped').length;
-  if (skippedCount > 0) {
-    throw conflict('Skipped stops must be resumed or returned before ending the trip');
+    throw conflict('Deliver, defer, or return every pending order before ending the trip');
   }
   const now = new Date();
   const result = await tripsCollection(db).updateOne(
@@ -1114,9 +1289,9 @@ export async function endTrip(actor: Session, rawInput: unknown) {
 
 /**
  * Cancel an unfinished trip without marking undelivered orders as delivered.
- * Unresolved stops are released: their orders return to the open state with
- * trip references cleared, without any delivery or return implications.
- * Completed deliveries, returned stops, and all recorded payments are
+ * Unresolved orders are released: back to the open state with trip
+ * references cleared, without any delivery or return implications.
+ * Completed deliveries, returned orders, and all recorded payments are
  * preserved exactly as they happened. Idempotent.
  */
 export async function cancelTrip(actor: Session, rawInput: unknown) {
@@ -1124,81 +1299,66 @@ export async function cancelTrip(actor: Session, rawInput: unknown) {
     .object({
       tripId: objectIdSchema,
       expectedVersion: z.number().int().min(1),
-      reason: z.string().max(500).optional(),
+      reason: z.string().trim().min(3).max(300),
     })
     .parse(rawInput);
   const client = await getMongoClientPromise();
   const db = await getDb();
   const trip = await loadTrip(db, input.tripId);
-  if (trip.status === 'canceled') return { releasedCount: 0 }; // idempotent
   if (trip.status === 'closed') throw conflict('Trip is already closed');
-  if (trip.status !== 'active' && trip.status !== 'returning') {
-    throw conflict('Only an active or returning trip can be canceled');
-  }
+  if (trip.status === 'canceled') return; // idempotent
 
   const now = new Date();
-  let releasedCount = 0;
   const session = client.startSession();
   try {
     await session.withTransaction(async () => {
-      const unresolved = trip.stops.filter(
-        (stop) => stop.status === 'pending' || stop.status === 'skipped',
-      );
-      for (const stop of unresolved) {
-        // Tolerate inconsistent order state: release whatever is still
-        // assigned; orders already delivered/returned through other flows
-        // are untouched.
-        const released = await ordersCollection(db).updateOne(
-          { _id: stop.orderId, state: 'assigned', tripId: trip._id },
-          {
-            $set: { state: 'open' as const, updatedAt: now, updatedBy: actor.device },
-            $unset: { tripId: '' },
-            $inc: { version: 1 },
-          },
-          { session },
-        );
-        if (released.modifiedCount > 0) {
-          releasedCount += 1;
-          await writeAudit(
-            db,
-            actor,
+      const freshTrip = await tripsCollection(db).findOne({ _id: trip._id }, { session });
+      if (!freshTrip) throw notFound('Trip not found');
+      // Release every pending order; entries become canceled records.
+      const stops = freshTrip.stops.map((stop) => ({
+        ...stop,
+        orders: stop.orders.map((orderEntry) =>
+          orderEntry.status === 'pending'
+            ? {
+                ...orderEntry,
+                status: 'canceled' as const,
+                completedAt: now,
+                exceptionType: 'tripCanceled' as const,
+                exceptionReason: input.reason,
+              }
+            : orderEntry,
+        ),
+      }));
+      for (const stop of freshTrip.stops) {
+        for (const orderEntry of stop.orders) {
+          if (orderEntry.status !== 'pending') continue;
+          await ordersCollection(db).updateOne(
+            { _id: orderEntry.orderId, state: 'assigned' },
             {
-              action: 'order.releaseFromCanceledTrip',
-              entityType: 'order',
-              entityId: stop.orderId.toString(),
-              changedFields: ['state', 'tripId'],
+              $set: { state: 'open' as const, updatedAt: now, updatedBy: actor.device },
+              $unset: { tripId: '' },
+              $inc: { version: 1 },
             },
-            session,
+            { session },
           );
         }
       }
-      const stops = trip.stops.map((stop) =>
-        stop.status === 'pending' || stop.status === 'skipped'
-          ? {
-              ...stop,
-              status: 'canceled' as const,
-              completedAt: now,
-              exceptionReason: input.reason?.trim() || 'Chuyến giao đã hủy',
-            }
-          : stop,
-      );
-      const tripUpdate = await tripsCollection(db).updateOne(
+      const update = await tripsCollection(db).updateOne(
         { _id: trip._id, version: input.expectedVersion },
         {
           $set: {
             status: 'canceled' as const,
+            cancelReason: input.reason,
             stops,
             endedAt: now,
             updatedAt: now,
-            cancelReason: input.reason?.trim() || undefined,
           },
           $unset: { activeKey: '' },
           $inc: { version: 1 },
         },
         { session },
       );
-      if (tripUpdate.matchedCount === 0)
-        throw conflict('Trip changed concurrently. Refresh and retry.');
+      if (update.matchedCount === 0) throw conflict('Trip changed concurrently. Refresh and retry.');
       await writeAudit(
         db,
         actor,
@@ -1214,22 +1374,22 @@ export async function cancelTrip(actor: Session, rawInput: unknown) {
   } finally {
     await session.endSession();
   }
-  return { releasedCount };
 }
 
 // ---------------------------------------------------------------------------
-// History
+// History and reporting reads
 // ---------------------------------------------------------------------------
 
 export async function listTripsForDate(businessDate: string) {
   const db = await getDb();
   return tripsCollection(db)
     .find({ businessDate, deletedAt: { $exists: false } })
-    .sort({ createdAt: -1 })
+    .sort({ startedAt: -1 })
     .toArray();
 }
 
-/** Payment events collected during a trip (tagged with tripId at stops). */
+/** Payments recorded during a trip, for the history view's during-trip
+ * collection breakdown. */
 export async function listTripPayments(tripIdInput: unknown) {
   const tripId = objectIdSchema.parse(tripIdInput);
   const db = await getDb();
@@ -1240,134 +1400,85 @@ export async function listTripPayments(tripIdInput: unknown) {
     .toArray();
 }
 
-export { netPaymentCents };
-
 // ---------------------------------------------------------------------------
-// Trip deletion — soft, restorable, separate from order deletion
+// Trip deletion (recoverable) — hidden from history, never affects orders
 // ---------------------------------------------------------------------------
 
-/**
- * Soft-delete a completed or canceled trip. Never touches the trip's orders,
- * delivery statuses, or payment events — the trip document is preserved with
- * all internal references; it is only removed from normal trip history.
- * Active/returning trips must be canceled or ended first. Idempotent.
- */
 export async function deleteTrips(actor: Session, rawIds: unknown) {
   const ids = z.array(objectIdSchema).min(1).max(100).parse(rawIds);
   const db = await getDb();
-  const trips = await tripsCollection(db)
-    .find({ _id: { $in: ids.map((id) => new ObjectId(id)) } })
-    .toArray();
-  if (trips.length !== ids.length) throw notFound('Some trips were not found');
-  const live = trips.filter((trip) => trip.status === 'active' || trip.status === 'returning');
-  if (live.length > 0) {
-    throw conflict('Active trips must be canceled or ended before deletion');
-  }
   const now = new Date();
-  let deletedCount = 0;
+  const trips = await tripsCollection(db)
+    .find({ _id: { $in: ids.map((id) => new ObjectId(id)) }, deletedAt: { $exists: false } })
+    .toArray();
+  if (trips.length !== ids.length) throw conflict('Some trips are missing or already deleted');
   for (const trip of trips) {
-    if (trip.deletedAt) continue; // idempotent no-op
-    const result = await tripsCollection(db).updateOne(
-      { _id: trip._id, deletedAt: { $exists: false } },
-      {
-        $set: { deletedAt: now, deletedBy: actor.device, updatedAt: now },
-        $inc: { version: 1 },
-      },
-    );
-    if (result.modifiedCount > 0) {
-      deletedCount += 1;
-      await writeAudit(db, actor, {
-        action: 'trip.delete',
-        entityType: 'trip',
-        entityId: trip._id.toString(),
-        changedFields: ['deletedAt'],
-      });
+    if (trip.status === 'active' || trip.status === 'returning') {
+      throw conflict(
+        `Chuyến ${trip.tripNumber} vẫn đang hoạt động — kết thúc hoặc hủy trước khi xóa.`,
+      );
     }
   }
-  return { deletedCount };
+  await tripsCollection(db).updateMany(
+    { _id: { $in: ids.map((id) => new ObjectId(id)) } },
+    { $set: { deletedAt: now, deletedBy: actor.device, updatedAt: now }, $inc: { version: 1 } },
+  );
+  await writeAudit(db, actor, {
+    action: 'trip.delete',
+    entityType: 'trip',
+    entityId: ids.join(','),
+    changedFields: ['deletedAt'],
+  });
 }
 
-/** Restore soft-deleted trips to trip history. Idempotent. */
 export async function restoreTrips(actor: Session, rawIds: unknown) {
   const ids = z.array(objectIdSchema).min(1).max(100).parse(rawIds);
   const db = await getDb();
-  const trips = await tripsCollection(db)
-    .find({ _id: { $in: ids.map((id) => new ObjectId(id)) } })
-    .toArray();
-  if (trips.length !== ids.length) throw notFound('Some trips were not found');
   const now = new Date();
-  let restoredCount = 0;
-  for (const trip of trips) {
-    if (!trip.deletedAt) continue; // idempotent no-op
-    const result = await tripsCollection(db).updateOne(
-      { _id: trip._id, deletedAt: { $exists: true } },
-      {
-        $unset: { deletedAt: '', deletedBy: '' },
-        $set: { updatedAt: now },
-        $inc: { version: 1 },
-      },
-    );
-    if (result.modifiedCount > 0) {
-      restoredCount += 1;
-      await writeAudit(db, actor, {
-        action: 'trip.restore',
-        entityType: 'trip',
-        entityId: trip._id.toString(),
-        changedFields: ['deletedAt'],
-      });
-    }
-  }
-  return { restoredCount };
+  await tripsCollection(db).updateMany(
+    { _id: { $in: ids.map((id) => new ObjectId(id)) }, deletedAt: { $exists: true } },
+    { $unset: { deletedAt: '', deletedBy: '' }, $set: { updatedAt: now }, $inc: { version: 1 } },
+  );
+  await writeAudit(db, actor, {
+    action: 'trip.restore',
+    entityType: 'trip',
+    entityId: ids.join(','),
+    changedFields: ['deletedAt'],
+  });
 }
 
 /**
- * Permanently destroy soft-deleted trips. Only trips already in the trash
- * can be permanently deleted. Orders, delivery statuses, payment events, and
- * audit history are never touched — order documents keep their historical
- * tripId reference, which simply no longer resolves.
+ * Permanently delete trips from the trash — the documents are destroyed but
+ * orders, deliveries, payments, and revenue are never affected. Irreversible.
  */
 export async function permanentDeleteTrips(actor: Session, rawIds: unknown) {
   const ids = z.array(objectIdSchema).min(1).max(100).parse(rawIds);
-  const client = await getMongoClientPromise();
   const db = await getDb();
   const trips = await tripsCollection(db)
     .find({ _id: { $in: ids.map((id) => new ObjectId(id)) } })
     .toArray();
-  if (trips.length !== ids.length) throw notFound('Some trips were not found');
-  const notInTrash = trips.filter((trip) => !trip.deletedAt);
-  if (notInTrash.length > 0) {
-    throw conflict('Only trips already in the trash can be permanently deleted');
+  for (const trip of trips) {
+    if (!trip.deletedAt) {
+      throw conflict('Permanent deletion is only possible from the trash');
+    }
+    if (trip.status === 'active' || trip.status === 'returning') {
+      throw conflict('Cannot permanently delete a live trip');
+    }
   }
-  const session = client.startSession();
-  try {
-    await session.withTransaction(async () => {
-      for (const trip of trips) {
-        await tripsCollection(db).deleteOne({ _id: trip._id }, { session });
-        await writeAudit(
-          db,
-          actor,
-          {
-            action: 'trip.permanentDelete',
-            entityType: 'trip',
-            entityId: trip._id.toString(),
-            changedFields: [],
-          },
-          session,
-        );
-      }
-    });
-  } finally {
-    await session.endSession();
-  }
-  return { deletedCount: trips.length };
+  await tripsCollection(db).deleteMany({ _id: { $in: ids.map((id) => new ObjectId(id)) } });
+  await writeAudit(db, actor, {
+    action: 'trip.permanentDelete',
+    entityType: 'trip',
+    entityId: ids.join(','),
+    changedFields: [],
+  });
 }
 
-/** Deleted trips for the trash view. */
 export async function listDeletedTrips(limit = 100) {
   const db = await getDb();
   return tripsCollection(db)
     .find({ deletedAt: { $exists: true } })
     .sort({ deletedAt: -1 })
-    .limit(Math.min(limit, 200))
+    .limit(limit)
     .toArray();
 }

@@ -39,7 +39,7 @@ export default async function DataManagementPage() {
     businessDate: trip.businessDate,
     status: trip.status,
     stopCount: trip.stops.length,
-    deliveredCount: trip.stops.filter((stop) => stop.status === 'delivered').length,
+    deliveredCount: trip.stops.flatMap((stop) => stop.orders).filter((order) => order.status === 'delivered').length,
     deletedAt: trip.deletedAt!.toISOString(),
   }));
 

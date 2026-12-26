@@ -30,7 +30,8 @@ import {
 } from '@/server/services/locations';
 import { recordPayment, recordRefund } from '@/server/services/payments';
 import {
-  completeStop,
+  completeStopOrder,
+  deferStopOrders,
   cancelTrip,
   deleteTrips,
   restoreTrips,
@@ -41,9 +42,7 @@ import {
   releaseReturnedOrder,
   reorderStops,
   reoptimizeTrip,
-  resumeStop,
-  returnStop,
-  skipStop,
+  returnStopOrder,
   startTrip,
 } from '@/server/services/trips';
 import { setDeliveryOrigin } from '@/server/services/settings';
@@ -380,10 +379,10 @@ export async function startTripAction(input: unknown): Promise<ActionResult> {
   }
 }
 
-export async function completeStopAction(input: unknown): Promise<ActionResult> {
+export async function completeStopOrderAction(input: unknown): Promise<ActionResult> {
   try {
     const actor = await requireSession();
-    await completeStop(actor, input);
+    await completeStopOrder(actor, input);
     refresh();
     return { ok: true };
   } catch (error) {
@@ -391,10 +390,10 @@ export async function completeStopAction(input: unknown): Promise<ActionResult> 
   }
 }
 
-export async function skipStopAction(input: unknown): Promise<ActionResult> {
+export async function deferStopOrdersAction(input: unknown): Promise<ActionResult> {
   try {
     const actor = await requireSession();
-    await skipStop(actor, input);
+    await deferStopOrders(actor, input);
     refresh();
     return { ok: true };
   } catch (error) {
@@ -402,21 +401,10 @@ export async function skipStopAction(input: unknown): Promise<ActionResult> {
   }
 }
 
-export async function resumeStopAction(input: unknown): Promise<ActionResult> {
+export async function returnStopOrderAction(input: unknown): Promise<ActionResult> {
   try {
     const actor = await requireSession();
-    await resumeStop(actor, input);
-    refresh();
-    return { ok: true };
-  } catch (error) {
-    return toErrorResult(error);
-  }
-}
-
-export async function returnStopAction(input: unknown): Promise<ActionResult> {
-  try {
-    const actor = await requireSession();
-    await returnStop(actor, input);
+    await returnStopOrder(actor, input);
     refresh();
     return { ok: true };
   } catch (error) {

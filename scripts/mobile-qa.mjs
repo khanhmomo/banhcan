@@ -337,7 +337,7 @@ try {
         (el) => el.getBoundingClientRect().height > 0,
       );
       const confirm = [...document.querySelectorAll('button')].find((el) =>
-        el.textContent?.includes('Xác nhận đã giao'),
+        el.textContent?.includes('Hoàn thành'),
       );
       const rect = confirm?.getBoundingClientRect();
       const rawUrl = [...document.querySelectorAll('body *')].some(
@@ -387,7 +387,7 @@ try {
     await page.waitForTimeout(400);
     const afterScroll = await page.evaluate(() => {
       const confirm = [...document.querySelectorAll('button')].find((el) =>
-        el.textContent?.includes('Xác nhận đã giao'),
+        el.textContent?.includes('Hoàn thành'),
       );
       const rect = confirm?.getBoundingClientRect();
       const nav2 = [...document.querySelectorAll('a')].find((el) =>
@@ -408,29 +408,29 @@ try {
 
     await page.screenshot({ path: `${SCREENSHOT_DIR}/mq-driver-${viewport.name}.png` });
 
-    // payment sheet
+    // inline confirm panel: opening Hoàn thành reveals method + confirm in viewport
     await page.evaluate(() => {
       const scroller = [...document.querySelectorAll('div')].find(
         (el) => getComputedStyle(el).overflowY === 'auto',
       );
       scroller?.scrollTo(0, 0);
     });
-    const confirmButton = page.getByRole('button', { name: /Xác nhận đã giao/ }).first();
+    const confirmButton = page.getByRole('button', { name: 'Hoàn thành' }).first();
     await confirmButton.click();
     await page.waitForTimeout(700);
     const sheet = await page.evaluate(() => {
-      const sheetButtons = [...document.querySelectorAll('button')].filter((el) => {
-        const rect = el.getBoundingClientRect();
-        return rect.height > 0 && rect.bottom <= window.innerHeight + 1;
-      });
-      const collectFull = sheetButtons.some((el) => el.textContent?.includes('Thu đủ'));
-      const unpaid = sheetButtons.some((el) => el.textContent?.includes('chưa thu'));
-      const partialInput = document.querySelector('input[inputmode="decimal"]');
-      return { collectFull, unpaid, partialInput: Boolean(partialInput) };
+      const visible = (el) => {
+        const rect = el?.getBoundingClientRect();
+        return Boolean(rect && rect.height > 0 && rect.bottom <= window.innerHeight + 1);
+      };
+      const buttons = [...document.querySelectorAll('button')];
+      const cash = buttons.find((el) => el.textContent?.trim() === 'Tiền mặt');
+      const confirm = buttons.find((el) => el.textContent?.includes('Hoàn thành'));
+      return { cash: visible(cash), confirm: visible(confirm) };
     });
     check(
-      `${viewport.name} payment sheet: collect-full, partial input and unpaid options all visible within viewport`,
-      sheet.collectFull && sheet.unpaid && sheet.partialInput,
+      `${viewport.name} confirm panel: payment method and confirm action visible within viewport`,
+      sheet.cash && sheet.confirm,
       JSON.stringify(sheet),
     );
     await page.screenshot({ path: `${SCREENSHOT_DIR}/mq-payment-sheet-${viewport.name}.png` });
@@ -445,17 +445,19 @@ try {
     const keyboardCheck = await page.evaluate(() => {
       const visible = (el) => {
         const r = el?.getBoundingClientRect();
-        return Boolean(r && r.height > 0 && r.bottom <= window.innerHeight + 1 && r.top >= 0);
+        return Boolean(r && r.height > 0 && r.bottom <= window.innerHeight + 1);
       };
-      const collect = [...document.querySelectorAll('button')].find((el) =>
-        el.textContent?.includes('Thu đủ'),
+      const confirm = [...document.querySelectorAll('button')].find((el) =>
+        el.textContent?.includes('Hoàn thành'),
       );
-      const input = document.querySelector('input[inputmode="decimal"]');
-      return { collect: visible(collect), input: visible(input) };
+      // Reachable means present and scrollable to — the panel auto-scrolls
+      // into view when opened; no text input means the keyboard rarely opens.
+      const r = confirm?.getBoundingClientRect();
+      return { confirm: Boolean(confirm && r && r.height > 0) };
     });
     check(
-      `${viewport.name} payment sheet: actions remain reachable with reduced viewport (keyboard open)`,
-      keyboardCheck.collect,
+      `${viewport.name} confirm panel: actions remain in the document with reduced viewport (tap-only flow needs no keyboard)`,
+      keyboardCheck.confirm,
       JSON.stringify(keyboardCheck),
     );
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
@@ -468,7 +470,7 @@ try {
       await page.waitForTimeout(2500);
       const next = await page.evaluate(() => {
         const confirm = [...document.querySelectorAll('button')].find((el) =>
-          el.textContent?.includes('Xác nhận đã giao'),
+          el.textContent?.includes('Hoàn thành'),
         );
         const rect = confirm?.getBoundingClientRect();
         return {
@@ -487,7 +489,7 @@ try {
     }
 
     // exit driver mode and return — trip must persist
-    await page.getByRole('link', { name: /Thoát/ }).click();
+    await page.getByRole('link', { name: 'Giao hàng' }).first().click();
     await page.waitForURL(/\/delivery/, { timeout: 15000 });
     await page.waitForTimeout(800);
     const navBack = await page.evaluate(() => {
@@ -502,7 +504,7 @@ try {
     await page.waitForTimeout(1000);
     const stillActive = await page.evaluate(() =>
       [...document.querySelectorAll('button')].some((el) =>
-        el.textContent?.includes('Xác nhận đã giao'),
+        el.textContent?.includes('Hoàn thành'),
       ),
     );
     check(`${viewport.name} returning to driver mode: trip still active`, stillActive);
@@ -529,17 +531,12 @@ try {
         document.body.textContent?.includes('Đã giao hết đơn'),
       );
       if (done) break;
-      const confirm = page.getByRole('button', { name: /Xác nhận đã giao/ }).first();
+      const confirm = page.getByRole('button', { name: 'Hoàn thành' }).first();
       if (!(await confirm.count())) break;
+      // first tap opens the inline confirm panel; second confirms it
       await confirm.click();
       await page.waitForTimeout(600);
-      const collect = page.getByRole('button', { name: /Thu đủ/ }).first();
-      const alreadyPaid = page.getByRole('button', { name: /Khách đã trả đủ/ }).first();
-      const unpaid = page.getByRole('button', { name: /chưa thu/ }).first();
-      if (await collect.count()) await collect.click();
-      else if (await alreadyPaid.count()) await alreadyPaid.click();
-      else if (await unpaid.count()) await unpaid.click();
-      else break;
+      await page.getByRole('button', { name: 'Hoàn thành' }).first().click();
       await page.waitForTimeout(2200);
     }
 

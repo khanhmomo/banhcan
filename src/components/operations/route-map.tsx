@@ -65,7 +65,7 @@ export function RouteMap({ proposal }: { proposal: TripProposal }) {
           new google.maps.Marker({
             map,
             position,
-            title: stop.customerName,
+            title: stop.orders[0]?.customerName ?? stop.addressText,
             icon: {
               path: google.maps.SymbolPath.CIRCLE,
               scale: 13,
@@ -130,14 +130,15 @@ export function RouteMap({ proposal }: { proposal: TripProposal }) {
           ★
         </span>
         {proposal.stops.map((stop, index) => (
-          <span key={stop.orderId} className="flex shrink-0 items-center gap-2">
+          <span key={stop.locationKey} className="flex shrink-0 items-center gap-2">
             <span className="h-0.5 w-8 bg-primary/60" aria-hidden />
             <span className="flex flex-col items-center gap-0.5">
               <span className="flex size-9 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground">
                 {index + 1}
               </span>
               <span className="max-w-20 truncate text-[10px] text-muted-foreground">
-                {stop.customerName}
+                {stop.orders[0]?.customerName}
+                {stop.orders.length > 1 ? ` +${stop.orders.length - 1}` : ''}
               </span>
             </span>
           </span>

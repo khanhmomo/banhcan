@@ -44,8 +44,10 @@ if (orders.length) {
   );
   console.log(`polyline: ${proposal.polyline ? `${proposal.polyline.length} chars` : 'MISSING'}`);
   proposal.stops.forEach((stop, index) => {
+    const names = stop.orders.map((order) => order.customerName).join(', ');
+    const warnings = stop.orders.flatMap((order) => order.windowWarning ?? []);
     console.log(
-      `  ${index + 1}. ${stop.customerName} — leg ${stop.legDistanceMeters != null ? (stop.legDistanceMeters / 1609.344).toFixed(1) + 'mi' : '—'} eta ~${stop.etaLocal ?? '—'}${stop.windowWarning ? ` WARN: ${stop.windowWarning}` : ''}`,
+      `  ${index + 1}. ${names} — leg ${stop.legDistanceMeters != null ? (stop.legDistanceMeters / 1609.344).toFixed(1) + 'mi' : '—'} eta ~${stop.etaLocal ?? '—'}${warnings.length ? ` WARN: ${warnings.join('; ')}` : ''}`,
     );
   });
   if (proposal.warnings.length) console.log('warnings:', proposal.warnings);

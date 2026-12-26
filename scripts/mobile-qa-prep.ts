@@ -49,7 +49,7 @@ async function main() {
     if (!order.locationSnapshot?.verified) {
       const fresh = await ordersSvc.getOrder(order._id.toString());
       await ordersSvc.resolveOrderLocation(device, order._id.toString(), {
-        text: 'https://www.google.com/maps/@29.6512,-95.4155,17z/data=!3m1!4b1!4m2!3m1!1sChIJd8BlQ2bQI4cRLm2VnKjVk3M',
+        text: `https://www.google.com/maps/@29.6512,-95.4155,17z/data=!3m1!4b1!4m2!3m1!1sChIJStress${order._id.toString().slice(0, 12)}`,
         confirmManual: true,
         saveAsLocationName: '',
         expectedVersion: fresh.version,
@@ -72,7 +72,7 @@ async function main() {
     const fresh = await ordersSvc.getOrder(id);
     if (!fresh.locationSnapshot?.verified) {
       await ordersSvc.resolveOrderLocation(device, id, {
-        text: 'https://www.google.com/maps/place/8200+Broadway+St/@29.6547,-95.2855,17z/data=!3m1!4b1!4m2!3m1!1sChIJd8BlQ2bQI4cRLm2VnKjVk3M',
+        text: `https://www.google.com/maps/place/8200+Broadway+St/@29.6547,-95.2855,17z/data=!3m1!4b1!4m2!3m1!1sChIJNormal${id.slice(0, 12)}`,
         confirmManual: true,
         saveAsLocationName: '',
         expectedVersion: fresh.version,
@@ -102,7 +102,7 @@ async function main() {
     },
     creationIdempotencyKey: crypto.randomUUID(),
   });
-  console.log(`trip started: ${started.tripId} with ${chosen.length} stops`);
+  console.log(`trip started: ${started.tripId} with ${chosen.length} orders`);
 }
 
 await main();

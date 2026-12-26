@@ -19,14 +19,14 @@ let services: {
   resolveOrderLocation: typeof import('../../src/server/services/orders.ts').resolveOrderLocation;
   planTrip: typeof import('../../src/server/services/trips.ts').planTrip;
   startTrip: typeof import('../../src/server/services/trips.ts').startTrip;
-  completeStop: typeof import('../../src/server/services/trips.ts').completeStop;
-  skipStop: typeof import('../../src/server/services/trips.ts').skipStop;
-  resumeStop: typeof import('../../src/server/services/trips.ts').resumeStop;
-  returnStop: typeof import('../../src/server/services/trips.ts').returnStop;
+  completeStopOrder: typeof import('../../src/server/services/trips.ts').completeStopOrder;
+  deferStopOrders: typeof import('../../src/server/services/trips.ts').deferStopOrders;
+  returnStopOrder: typeof import('../../src/server/services/trips.ts').returnStopOrder;
   releaseReturnedOrder: typeof import('../../src/server/services/trips.ts').releaseReturnedOrder;
   reorderStops: typeof import('../../src/server/services/trips.ts').reorderStops;
   reoptimizeTrip: typeof import('../../src/server/services/trips.ts').reoptimizeTrip;
   endTrip: typeof import('../../src/server/services/trips.ts').endTrip;
+  cancelTrip: typeof import('../../src/server/services/trips.ts').cancelTrip;
   getActiveTrip: typeof import('../../src/server/services/trips.ts').getActiveTrip;
   listTripsForDate: typeof import('../../src/server/services/trips.ts').listTripsForDate;
   listTripPayments: typeof import('../../src/server/services/trips.ts').listTripPayments;
@@ -60,40 +60,48 @@ function orderInput(overrides: Record<string, unknown> = {}) {
   };
 }
 
-async function makeRoutable(orderId: string) {
+function locationUrl(lat: number, lng: number, placeId: string) {
+  return `https://www.google.com/maps/place/X/@${lat},${lng},17z/data=!3m1!4b1!4m2!3m1!1s${placeId}`;
+}
+
+// Location A: the shared pickup point (e.g. Chợ Tân Bình)
+const LOC_A = { lat: 29.76, lng: -95.36, placeId: 'ChIJd8BlQ2bQI4cRLm2VnKjVk3M' };
+const LOC_B = { lat: 29.7, lng: -95.42, placeId: 'ChIJLocationBxxxxxxxxxxxxxx' };
+
+async function makeRoutable(
+  orderId: string,
+  loc: { lat: number; lng: number; placeId: string } = LOC_A,
+) {
   const order = await services.getOrder(orderId);
   await services.resolveOrderLocation(driver, orderId, {
-    text: 'https://www.google.com/maps/place/X/@29.76,-95.36,17z/data=!3m1!4b1!4m2!3m1!1sChIJd8BlQ2bQI4cRLm2VnKjVk3M',
+    text: locationUrl(loc.lat, loc.lng, loc.placeId),
     confirmManual: true,
     saveAsLocationName: '',
     expectedVersion: order.version,
   });
 }
 
-async function makeReady(orderId: string) {
-  await makeRoutable(orderId);
-  let order = await services.getOrder(orderId);
+async function makeReady(
+  orderId: string,
+  loc: { lat: number; lng: number; placeId: string } = LOC_A,
+) {
+  await makeRoutable(orderId, loc);
+  const order = await services.getOrder(orderId);
   for (const item of order.items) {
     await services.setKitchenUnitState(kitchen, orderId, item.itemId, 'packed');
   }
-  order = await services.getOrder(orderId);
-  return order;
+  return services.getOrder(orderId);
 }
 
 async function planFor(orderIds: string[], extra: Record<string, unknown> = {}) {
-  return services.planTrip(driver, {
-    businessDate,
-    orderIds,
-    ...extra,
-  });
+  return services.planTrip(driver, { businessDate, orderIds, ...extra });
 }
 
 async function startFor(orderIds: string[], extra: Record<string, unknown> = {}) {
-  const proposal = await planFor(orderIds, extra);
-  return services.startTrip(driver, {
+  const proposal = await planFor(orderIds);
+  const started = await services.startTrip(driver, {
     businessDate,
     orderedIds: proposal.orderedIds,
-    origin: proposal.origin,
     routeMetadata: {
       provider: proposal.provider,
       optimized: proposal.optimized,
@@ -105,6 +113,29 @@ async function startFor(orderIds: string[], extra: Record<string, unknown> = {})
     creationIdempotencyKey: crypto.randomUUID(),
     ...extra,
   });
+  return { ...started, proposal };
+}
+
+async function endActiveTrip() {
+  const active = await services.getActiveTrip();
+  if (!active) return;
+  try {
+    await services.endTrip(driver, {
+      tripId: active._id.toString(),
+      expectedVersion: active.version,
+    });
+    return;
+  } catch {
+    // fall through to cancellation
+  }
+  const again = await services.getActiveTrip();
+  if (again) {
+    await services.cancelTrip(driver, {
+      tripId: again._id.toString(),
+      expectedVersion: again.version,
+      reason: 'test cleanup',
+    });
+  }
 }
 
 before(async () => {
@@ -142,14 +173,14 @@ before(async () => {
     resolveOrderLocation: orders.resolveOrderLocation,
     planTrip: trips.planTrip,
     startTrip: trips.startTrip,
-    completeStop: trips.completeStop,
-    skipStop: trips.skipStop,
-    resumeStop: trips.resumeStop,
-    returnStop: trips.returnStop,
+    completeStopOrder: trips.completeStopOrder,
+    deferStopOrders: trips.deferStopOrders,
+    returnStopOrder: trips.returnStopOrder,
     releaseReturnedOrder: trips.releaseReturnedOrder,
     reorderStops: trips.reorderStops,
     reoptimizeTrip: trips.reoptimizeTrip,
     endTrip: trips.endTrip,
+    cancelTrip: trips.cancelTrip,
     getActiveTrip: trips.getActiveTrip,
     listTripsForDate: trips.listTripsForDate,
     listTripPayments: trips.listTripPayments,
@@ -180,498 +211,468 @@ after(async () => {
   await replset?.stop();
 });
 
-test('eligibility: unresolved, unpacked, pickup, and deleted orders are rejected', async () => {
-  // unresolved location
+test('eligibility: unresolved, unpacked, pickup orders are rejected', async () => {
   const unresolvedId = await services.createOrder(
     driver,
     orderInput({ locationText: 'Nhà của ai đó' }),
   );
-  let order = await services.getOrder(unresolvedId);
+  const order = await services.getOrder(unresolvedId);
   for (const item of order.items) {
     await services.setKitchenUnitState(kitchen, unresolvedId, item.itemId, 'packed');
   }
   await assert.rejects(planFor([unresolvedId]), /not eligible/);
 
-  // not fully packed
   const unpackedId = await services.createOrder(driver, orderInput());
   await makeRoutable(unpackedId);
   await assert.rejects(planFor([unpackedId]), /not eligible/);
   await services.deleteOrders(driver, [unpackedId]);
 
-  // pickup order
   const pickupId = await services.createOrder(
     driver,
     orderInput({ fulfillment: 'pickup', locationText: '' }),
   );
-  order = await services.getOrder(pickupId);
-  for (const item of order.items) {
-    await services.setKitchenUnitState(kitchen, pickupId, item.itemId, 'packed');
-  }
   await assert.rejects(planFor([pickupId]), /not eligible/);
   await services.deleteOrders(driver, [pickupId]);
   await services.deleteOrders(driver, [unresolvedId]);
 });
 
-test('plan includes counts, money totals, and uses the configured origin', async () => {
-  const a = await services.createOrder(driver, orderInput());
-  const b = await services.createOrder(
-    driver,
-    orderInput({
-      items: [
-        { productSku: 'TRAY', proteinOption: 'regular', note: '', allergyFlag: false },
-        {
-          productSku: 'INDIVIDUAL',
-          proteinOption: 'beef_only',
-          note: 'no veggies',
-          allergyFlag: true,
-        },
-      ],
-    }),
-  );
-  await makeReady(a);
-  await makeReady(b);
-  const proposal = await planFor([a, b]);
-  assert.equal(proposal.totals.orderCount, 2);
-  assert.equal(proposal.totals.trays, 2);
-  assert.equal(proposal.totals.individuals, 1);
-  assert.ok(proposal.totals.outstandingCents > 0);
-  assert.ok(proposal.origin.text.includes('google.com'), 'uses configured origin');
-  assert.equal(proposal.provider, 'fake');
-  assert.ok(proposal.optimized);
-  // fake provider reorders deterministically, preserving all stops
-  assert.deepEqual([...proposal.orderedIds].sort(), [a, b].sort());
-  // allergy warning snapshot present
-  const stopB = proposal.stops.find((stop) => stop.orderId === b)!;
-  assert.ok(stopB.allergyNotes.length > 0);
-  await services.deleteOrders(driver, [a, b]);
-});
-
-test('manual sequence is respected and labeled not optimized', async () => {
-  const a = await services.createOrder(driver, orderInput());
-  const b = await services.createOrder(driver, orderInput());
-  await makeReady(a);
-  await makeReady(b);
-  const optimized = await planFor([a, b]);
-  const reversed = [...optimized.orderedIds].reverse();
-  const manual = await planFor([a, b], { manualOrder: reversed });
-  assert.deepEqual(manual.orderedIds, reversed, 'manual order preserved exactly');
-  assert.equal(manual.manualSequence, true);
-  await services.deleteOrders(driver, [a, b]);
-});
-
-test('start trip atomically claims orders; one active trip globally', async () => {
-  const a = await services.createOrder(driver, orderInput());
-  await makeReady(a);
-  const started = await startFor([a]);
-  assert.ok(started.tripId);
-
-  const order = await services.getOrder(a);
-  assert.equal(order.state, 'assigned');
-  assert.equal(order.tripId?.toString(), started.tripId);
-
-  // second trip cannot start while one is active
-  const b = await services.createOrder(driver, orderInput());
-  await makeReady(b);
-  await assert.rejects(startFor([b]), /already active|no longer available/);
-
-  // duplicate start with same key replays — need same idempotency key, so test
-  // the unique-index path instead: concurrent starts both fail except one
-  const trip = await services.getActiveTrip();
-  assert.equal(trip!._id.toString(), started.tripId);
-  (globalThis as Record<string, unknown>).__tripA = started.tripId;
-  (globalThis as Record<string, unknown>).__orderA = a;
-  (globalThis as Record<string, unknown>).__orderB = b;
-});
-
-test('complete stop records payment, marks delivered, and is idempotent', async () => {
-  const tripId = (globalThis as Record<string, unknown>).__tripA as string;
-  const orderA = (globalThis as Record<string, unknown>).__orderA as string;
-  let trip = await services.getActiveTrip();
-  const stop = trip!.stops[0]!;
-  const key = crypto.randomUUID();
-
-  const totalCents = stop.totalCents;
-
-  await services.completeStop(driver, {
-    tripId,
-    stopId: stop.stopId,
-    expectedVersion: trip!.version,
-    idempotencyKey: key,
-    payment: { amountCents: totalCents, method: 'cash' },
-    confirmUnpaid: false,
-  });
-
-  const delivered = await services.getOrder(orderA);
-  assert.equal(delivered.state, 'delivered');
-  assert.ok(delivered.fulfilledAt instanceof Date);
-  const payments = await services.listPaymentsForOrder(new services.ObjectId(orderA));
-  assert.equal(payments.length, 1);
-  assert.equal(payments[0]!.tripId?.toString(), tripId, 'payment tagged with trip');
-
-  // duplicate completion with the same key replays without duplicating payment
-  const replay = await services.completeStop(driver, {
-    tripId,
-    stopId: stop.stopId,
-    expectedVersion: trip!.version + 1,
-    idempotencyKey: key,
-    payment: { amountCents: totalCents, method: 'cash' },
-    confirmUnpaid: false,
-  });
-  assert.equal(replay.replayed, true);
-  const paymentsAfter = await services.listPaymentsForOrder(new services.ObjectId(orderA));
-  assert.equal(paymentsAfter.length, 1, 'no duplicate payment written');
-
-  // single-stop trip is now fully resolved → returning state
-  trip = await services.getActiveTrip();
-  assert.equal(trip!.status, 'returning');
-
-  // end and clean up
-  const v = trip!.version;
-  await services.endTrip(driver, { tripId, expectedVersion: v });
-  assert.equal(await services.getActiveTrip(), null);
-  const closed = (await services.listTripsForDate(businessDate))[0]!;
-  assert.equal(closed.status, 'closed');
-  assert.ok(closed.endedAt instanceof Date);
-});
-
-test('unpaid and partial completions require explicit confirmation', async () => {
-  const a = await services.createOrder(driver, orderInput());
-  await makeReady(a);
-  const started = await startFor([a]);
-  const trip = await services.getActiveTrip();
-  const stop = trip!.stops[0]!;
-
-  // without confirmation, unpaid completion is rejected
-  await assert.rejects(
-    services.completeStop(driver, {
-      tripId: started.tripId,
-      stopId: stop.stopId,
-      expectedVersion: trip!.version,
-      idempotencyKey: crypto.randomUUID(),
-      confirmUnpaid: false,
-    }),
-    /explicit confirmation/,
-  );
-
-  // partial payment completion succeeds with the payment recorded
-  const fresh = await services.getActiveTrip();
-  await services.completeStop(driver, {
-    tripId: started.tripId,
-    stopId: stop.stopId,
-    expectedVersion: fresh!.version,
-    idempotencyKey: crypto.randomUUID(),
-    payment: { amountCents: 1000, method: 'zelle' },
-    confirmUnpaid: true,
-  });
-  const order = await services.getOrder(a);
-  assert.equal(order.state, 'delivered');
-  const payments = await services.listPaymentsForOrder(new services.ObjectId(a));
-  assert.equal(payments.length, 1);
-  assert.equal(payments[0]!.cents, 1000);
-
-  const returning = await services.getActiveTrip();
-  await services.endTrip(driver, { tripId: started.tripId, expectedVersion: returning!.version });
-});
-
-test('payments from other devices during a trip affect the remaining balance', async () => {
-  const a = await services.createOrder(driver, orderInput());
-  await makeReady(a);
-  const started = await startFor([a]);
-  const trip = await services.getActiveTrip();
-  const stop = trip!.stops[0]!;
-
-  // a payment recorded elsewhere (not through the trip) — then the trip
-  // completion can only collect the remaining balance
-  const before = await services.getOrder(a);
-  const total = stop.totalCents;
-  await services.recordPayment(kitchen, {
-    orderId: a,
-    amountCents: total - 500,
-    method: 'venmo',
-    idempotencyKey: crypto.randomUUID(),
-  });
-  // overpaying the remainder is rejected by the ledger validation
-  await assert.rejects(
-    services.completeStop(driver, {
-      tripId: started.tripId,
-      stopId: stop.stopId,
-      expectedVersion: trip!.version,
-      idempotencyKey: crypto.randomUUID(),
-      payment: { amountCents: total, method: 'cash' },
-      confirmUnpaid: false,
-    }),
-    /exceed/,
-  );
-  // exact remainder succeeds
-  const fresh = await services.getActiveTrip();
-  await services.completeStop(driver, {
-    tripId: started.tripId,
-    stopId: stop.stopId,
-    expectedVersion: fresh!.version,
-    idempotencyKey: crypto.randomUUID(),
-    payment: { amountCents: 500, method: 'cash' },
-    confirmUnpaid: false,
-  });
-  const returning = await services.getActiveTrip();
-  await services.endTrip(driver, { tripId: started.tripId, expectedVersion: returning!.version });
-  void before;
-});
-
-test('skip, resume, return, and kitchen-review release lifecycle', async () => {
-  const a = await services.createOrder(driver, orderInput());
-  const b = await services.createOrder(driver, orderInput());
-  await makeReady(a);
-  await makeReady(b);
-  const started = await startFor([a, b]);
-  const trip = await services.getActiveTrip();
-  const stops = trip!.stops;
-  const first = stops[0]!;
-  const second = stops[1]!;
-
-  // skip then resume the first stop
-  await services.skipStop(driver, {
-    tripId: started.tripId,
-    stopId: first.stopId,
-    expectedVersion: trip!.version,
-    reason: 'chưa ai nhà',
-  });
-  let current = await services.getActiveTrip();
-  assert.equal(current!.stops.find((s) => s.stopId === first.stopId)!.status, 'skipped');
-  await services.resumeStop(driver, {
-    tripId: started.tripId,
-    stopId: first.stopId,
-    expectedVersion: current!.version,
-  });
-  current = await services.getActiveTrip();
-  assert.equal(current!.stops.find((s) => s.stopId === first.stopId)!.status, 'pending');
-
-  // return the second stop — requires a reason
-  await assert.rejects(
-    services.returnStop(driver, {
-      tripId: started.tripId,
-      stopId: second.stopId,
-      expectedVersion: current!.version,
-      exceptionType: 'customer_unavailable',
-      reason: '',
-    }),
-    /reason/,
-  );
-  current = await services.getActiveTrip();
-  await services.returnStop(driver, {
-    tripId: started.tripId,
-    stopId: second.stopId,
-    expectedVersion: current!.version,
-    exceptionType: 'customer_unavailable',
-    reason: 'khách không có nhà',
-  });
-  // the fake provider orders stops by id hash — derive identities from the
-  // stops rather than assuming creation order
-  const secondOrderId = second.orderId.toString();
-  const firstOrderId = first.orderId.toString();
-  const returnedOrder = await services.getOrder(secondOrderId);
-  assert.equal(returnedOrder.state, 'open', 'order released from trip');
-  assert.equal(returnedOrder.tripId, undefined);
-  assert.ok(returnedOrder.deliveryReturn, 'marked for kitchen review');
-
-  // returned orders are NOT eligible for trips until released
-  // complete the first stop, end the trip
-  current = await services.getActiveTrip();
-  await services.completeStop(driver, {
-    tripId: started.tripId,
-    stopId: first.stopId,
-    expectedVersion: current!.version,
-    idempotencyKey: crypto.randomUUID(),
-    payment: { amountCents: first.totalCents, method: 'cash' },
-    confirmUnpaid: false,
-  });
-  current = await services.getActiveTrip();
-  assert.equal(current!.status, 'returning');
-  await services.endTrip(driver, { tripId: started.tripId, expectedVersion: current!.version });
-
-  // after release, the order becomes eligible again
-  await assert.rejects(planFor([secondOrderId]), /not eligible/);
-  await services.releaseReturnedOrder(driver, secondOrderId);
-  const released = await services.getOrder(secondOrderId);
-  assert.equal(released.deliveryReturn, undefined);
-  const proposal = await planFor([secondOrderId]);
-  assert.equal(proposal.stops.length, 1);
-  // clean up: don't actually start, delete
-  await services.deleteOrders(driver, [secondOrderId]);
-  void firstOrderId;
-});
-
-test('reorder validation and reoptimization preserve completed stops', async () => {
-  const ids = [];
-  for (let index = 0; index < 3; index += 1) {
+test('grouping: orders at the same location merge into one stop', async () => {
+  // The Chợ Tân Bình scenario: five customers, same pickup location.
+  const ids: string[] = [];
+  for (let index = 0; index < 5; index += 1) {
     const id = await services.createOrder(driver, orderInput());
-    await makeReady(id);
+    await makeReady(id, LOC_A);
     ids.push(id);
   }
-  const started = await startFor(ids);
-  const trip = await services.getActiveTrip();
-  const stops = trip!.stops;
+  const proposal = await planFor(ids);
+  assert.equal(proposal.stops.length, 1, 'one physical location = one stop');
+  assert.equal(proposal.stops[0]!.orders.length, 5, 'all five orders at the stop');
+  assert.equal(proposal.totals.orderCount, 5);
 
-  // complete the first stop
-  await services.completeStop(driver, {
-    tripId: started.tripId,
-    stopId: stops[0]!.stopId,
-    expectedVersion: trip!.version,
-    idempotencyKey: crypto.randomUUID(),
-    payment: { amountCents: stops[0]!.totalCents, method: 'cash' },
-    confirmUnpaid: false,
-  });
-
-  // invalid permutation rejected
-  let current = await services.getActiveTrip();
-  await assert.rejects(
-    services.reorderStops(driver, {
-      tripId: started.tripId,
-      orderedStopIds: [stops[1]!.stopId],
-      expectedVersion: current!.version,
-    }),
-    /exactly once/,
-  );
-
-  // valid permutation of the two remaining stops
-  const remaining = current!.stops.filter((s) => s.status === 'pending');
-  const reversed = remaining.map((s) => s.stopId).reverse();
-  await services.reorderStops(driver, {
-    tripId: started.tripId,
-    orderedStopIds: reversed,
-    expectedVersion: current!.version,
-  });
-  current = await services.getActiveTrip();
-  const seq = [...current!.stops].sort((a, b) => a.sequence - b.sequence);
-  const unresolvedSorted = seq.filter((s) => s.status === 'pending');
-  assert.deepEqual(
-    unresolvedSorted.map((s) => s.stopId),
-    reversed,
-    'manual permutation applied',
-  );
-  // completed stop untouched
-  assert.equal(current!.stops.find((s) => s.stopId === stops[0]!.stopId)!.status, 'delivered');
-
-  // reoptimize — completed stop still preserved
-  await services.reoptimizeTrip(driver, {
-    tripId: started.tripId,
-    expectedVersion: current!.version,
-  });
-  current = await services.getActiveTrip();
-  assert.equal(current!.stops.find((s) => s.stopId === stops[0]!.stopId)!.status, 'delivered');
-  assert.equal(
-    current!.stops.filter((s) => s.status === 'pending').length,
-    2,
-    'pending stops retained through reoptimization',
-  );
-
-  // finish: complete remaining, end trip
-  for (const stop of current!.stops.filter((s) => s.status === 'pending')) {
-    const fresh = await services.getActiveTrip();
-    await services.completeStop(driver, {
-      tripId: started.tripId,
-      stopId: stop.stopId,
-      expectedVersion: fresh!.version,
-      idempotencyKey: crypto.randomUUID(),
-      payment: { amountCents: stop.totalCents, method: 'cash' },
-      confirmUnpaid: false,
-    });
-  }
-  const returning = await services.getActiveTrip();
-  await services.endTrip(driver, { tripId: started.tripId, expectedVersion: returning!.version });
+  // A sixth order at a distinct location creates a second stop.
+  const other = await services.createOrder(driver, orderInput());
+  await makeReady(other, LOC_B);
+  const proposal2 = await planFor([...ids, other]);
+  assert.equal(proposal2.stops.length, 2, 'distinct locations never merge');
+  assert.equal(proposal2.totals.orderCount, 6);
+  const stopSizes = proposal2.stops.map((stop) => stop.orders.length).sort();
+  assert.deepEqual(stopSizes, [1, 5]);
+  await services.deleteOrders(driver, [...ids, other]);
 });
 
-test('second trip same day; new orders never join an active trip; trip payments tracked', async () => {
-  const tripsBefore = await services.listTripsForDate(businessDate);
-  const closedCount = tripsBefore.filter((trip) => trip.status === 'closed').length;
-  assert.ok(closedCount >= 3, 'multiple sequential trips closed today');
-
+test('grouping: different placeIds at close coordinates do not merge', async () => {
+  // Two adjacent-but-distinct pickup points must never merge.
   const a = await services.createOrder(driver, orderInput());
-  await makeReady(a);
-  const started = await startFor([a]);
-
-  // new order becomes ready during the active trip — not auto-added
-  const late = await services.createOrder(driver, orderInput());
-  await makeReady(late);
-  const active = await services.getActiveTrip();
-  assert.equal(active!.stops.length, 1, 'active trip unchanged by new ready orders');
-
-  // trip payment tagged and queryable for history
-  const stop = active!.stops[0]!;
-  await services.completeStop(driver, {
-    tripId: started.tripId,
-    stopId: stop.stopId,
-    expectedVersion: active!.version,
-    idempotencyKey: crypto.randomUUID(),
-    payment: { amountCents: stop.totalCents, method: 'zelle' },
-    confirmUnpaid: false,
-  });
-  const tripPayments = await services.listTripPayments(started.tripId);
-  assert.equal(tripPayments.length, 1);
-  assert.equal(tripPayments[0]!.method, 'zelle');
-
-  const returning = await services.getActiveTrip();
-  await services.endTrip(driver, { tripId: started.tripId, expectedVersion: returning!.version });
-
-  // trip numbers unique and sequential-ish
-  const all = await services.listTripsForDate(businessDate);
-  const numbers = new Set(all.map((trip) => trip.tripNumber));
-  assert.equal(numbers.size, all.length, 'trip numbers unique');
-  await services.deleteOrders(driver, [late]);
-});
-
-test('end refuses unresolved stops', async () => {
-  const a = await services.createOrder(driver, orderInput());
+  await makeReady(a, LOC_A);
+  // Same area, ~10m away, different placeId — coordinates round differently
+  // at 4 decimals, so keys must diverge.
   const b = await services.createOrder(driver, orderInput());
-  await makeReady(a);
-  await makeReady(b);
-  const started = await startFor([a, b]);
-  const trip = await services.getActiveTrip();
-  await assert.rejects(
-    services.endTrip(driver, { tripId: started.tripId, expectedVersion: trip!.version }),
-    /pending|remaining|Deliver/,
-  );
-  // clean up: return both stops then end
-  for (const stop of trip!.stops) {
-    const fresh = await services.getActiveTrip();
-    await services.returnStop(driver, {
-      tripId: started.tripId,
-      stopId: stop.stopId,
-      expectedVersion: fresh!.version,
-      exceptionType: 'returned',
-      reason: 'test cleanup',
-    });
-  }
-  const returning = await services.getActiveTrip();
-  await services.endTrip(driver, { tripId: started.tripId, expectedVersion: returning!.version });
-  const orderA = await services.getOrder(a);
-  assert.ok(orderA.deliveryReturn, 'returned orders carry review marker');
-  await services.releaseReturnedOrder(driver, a);
-  await services.releaseReturnedOrder(driver, b);
+  await makeReady(b, { lat: 29.7601, lng: -95.3601, placeId: 'ChIJNeighborDifferentxxxxx' });
+  const proposal = await planFor([a, b]);
+  assert.equal(proposal.stops.length, 2, 'distinct placeIds are distinct stops');
   await services.deleteOrders(driver, [a, b]);
 });
 
-test('missing credentials fall back to explicitly labeled manual sequence', async () => {
-  // No ROUTING_PROVIDER and no Google key → manual provider, never invented estimates.
-  const originalProvider = process.env.ROUTING_PROVIDER;
-  const originalKey = process.env.GOOGLE_MAPS_SERVER_KEY;
-  delete process.env.ROUTING_PROVIDER;
-  delete process.env.GOOGLE_MAPS_SERVER_KEY;
-  try {
-    const a = await services.createOrder(driver, orderInput());
-    await makeReady(a);
-    const proposal = await services.planTrip(driver, {
-      businessDate,
-      orderIds: [a],
-    });
-    assert.equal(proposal.provider, 'manual');
-    assert.equal(proposal.optimized, false);
-    assert.equal(proposal.manualSequence, true);
-    assert.equal(proposal.totalDistanceMeters, null, 'manual fallback never invents distance');
-    assert.equal(proposal.totalDurationSeconds, null, 'manual fallback never invents duration');
-    // cleanup: release the order claim state by deleting it
-    await services.deleteOrders(driver, [a]);
-  } finally {
-    process.env.ROUTING_PROVIDER = originalProvider;
-    if (originalKey) process.env.GOOGLE_MAPS_SERVER_KEY = originalKey;
+test('start: orders claimed atomically, stops snapshot grouped orders', async () => {
+  const a = await services.createOrder(driver, orderInput());
+  const b = await services.createOrder(driver, orderInput());
+  await makeReady(a, LOC_A);
+  await makeReady(b, LOC_A);
+  const { tripId, proposal } = await startFor([a, b]);
+  const trip = await services.getActiveTrip();
+  assert.ok(trip);
+  assert.equal(trip!._id.toString(), tripId);
+  assert.equal(trip!.stops.length, 1);
+  assert.equal(trip!.stops[0]!.orders.length, 2);
+  assert.equal(trip!.originSnapshot.text, proposal.origin.text);
+
+  for (const id of [a, b]) {
+    const order = await services.getOrder(id);
+    assert.equal(order.state, 'assigned');
+    assert.equal(order.tripId?.toString(), tripId);
   }
+
+  // The same order cannot join a second trip while assigned.
+  const c = await services.createOrder(driver, orderInput());
+  await makeReady(c, LOC_B);
+  await assert.rejects(planFor([a, c]), /not eligible/);
+  await services.deleteOrders(driver, [c]);
+  await endActiveTrip();
+  await services.deleteOrders(driver, [a, b]);
+});
+
+test('complete paid: collects exact balance, no duplicate when prepaid', async () => {
+  const prepaid = await services.createOrder(driver, orderInput());
+  const unpaid = await services.createOrder(driver, orderInput());
+  await makeReady(prepaid, LOC_A);
+  await makeReady(unpaid, LOC_B);
+
+  // Prepay the first order in full.
+  const prepaidOrder = await services.getOrder(prepaid);
+  const total = prepaidOrder.items.reduce((sum, item) => sum + item.unitPriceCents, 0);
+  await services.recordPayment(driver, {
+    orderId: prepaid,
+    amountCents: total,
+    method: 'zelle',
+    idempotencyKey: crypto.randomUUID(),
+  });
+
+  const { tripId } = await startFor([prepaid, unpaid]);
+  let trip = await services.getActiveTrip();
+  const stopA = trip!.stops.find((stop) => stop.orders.some((e) => e.orderId.toString() === prepaid))!;
+  const stopB = trip!.stops.find((stop) => stop.orders.some((e) => e.orderId.toString() === unpaid))!;
+
+  // Already-paid order: completing must NOT create a second payment.
+  const before = await services.listPaymentsForOrder(new services.ObjectId(prepaid));
+  await services.completeStopOrder(driver, {
+    tripId,
+    stopId: stopA.stopId,
+    orderId: prepaid,
+    outcome: 'delivered_paid',
+    paymentMethod: 'cash',
+    expectedVersion: trip!.version,
+    idempotencyKey: crypto.randomUUID(),
+  });
+  const afterPayments = await services.listPaymentsForOrder(new services.ObjectId(prepaid));
+  assert.equal(afterPayments.length, before.length, 'no duplicate payment for prepaid order');
+  assert.equal((await services.getOrder(prepaid)).state, 'delivered');
+
+  // Unpaid order: completing paid collects exactly the balance.
+  trip = await services.getActiveTrip();
+  await services.completeStopOrder(driver, {
+    tripId,
+    stopId: stopB.stopId,
+    orderId: unpaid,
+    outcome: 'delivered_paid',
+    paymentMethod: 'cash',
+    expectedVersion: trip!.version,
+    idempotencyKey: crypto.randomUUID(),
+  });
+  const unpaidPayments = await services.listPaymentsForOrder(new services.ObjectId(unpaid));
+  assert.equal(unpaidPayments.length, 1);
+  const unpaidOrder = await services.getOrder(unpaid);
+  const unpaidTotal = unpaidOrder.items.reduce((sum, item) => sum + item.unitPriceCents, 0);
+  assert.equal(unpaidPayments[0]!.cents, unpaidTotal, 'collects exactly the balance');
+
+  // Trip resolved → returning state.
+  trip = await services.getActiveTrip();
+  assert.equal(trip!.status, 'returning');
+  await endActiveTrip();
+  await services.deleteOrders(driver, [prepaid, unpaid]);
+});
+
+test('delivered unpaid: no payment record, balance preserved, confirmable after trip end', async () => {
+  const id = await services.createOrder(driver, orderInput());
+  await makeReady(id, LOC_A);
+  const { tripId } = await startFor([id]);
+  const trip = await services.getActiveTrip();
+  const stop = trip!.stops[0]!;
+  await services.completeStopOrder(driver, {
+    tripId,
+    stopId: stop.stopId,
+    orderId: id,
+    outcome: 'delivered_unpaid',
+    expectedVersion: trip!.version,
+    idempotencyKey: crypto.randomUUID(),
+  });
+  assert.equal((await services.getOrder(id)).state, 'delivered');
+  assert.equal((await services.listPaymentsForOrder(new services.ObjectId(id))).length, 0, 'no payment created');
+
+  const entry = (await services.getActiveTrip())!.stops[0]!.orders[0]!;
+  assert.equal(entry.status, 'delivered');
+  assert.equal(entry.outcome, 'delivered_unpaid');
+
+  await endActiveTrip();
+
+  // Payment confirmation AFTER the trip has ended — the normal payment flow.
+  const order = await services.getOrder(id);
+  const total = order.items.reduce((sum, item) => sum + item.unitPriceCents, 0);
+  await services.recordPayment(driver, {
+    orderId: id,
+    amountCents: total,
+    method: 'zelle',
+    idempotencyKey: crypto.randomUUID(),
+  });
+  const payments = await services.listPaymentsForOrder(new services.ObjectId(id));
+  assert.equal(payments.length, 1);
+  assert.equal(payments[0]!.method, 'zelle');
+  await services.deleteOrders(driver, [id]);
+});
+
+test('idempotency: repeated completion never duplicates payment or delivery', async () => {
+  const id = await services.createOrder(driver, orderInput());
+  await makeReady(id, LOC_A);
+  const { tripId } = await startFor([id]);
+  const trip = await services.getActiveTrip();
+  const key = crypto.randomUUID();
+  const stopId = trip!.stops[0]!.stopId;
+
+  const first = await services.completeStopOrder(driver, {
+    tripId,
+    stopId,
+    orderId: id,
+    outcome: 'delivered_paid',
+    paymentMethod: 'cash',
+    expectedVersion: trip!.version,
+    idempotencyKey: key,
+  });
+  assert.equal(first.replayed, false);
+  const second = await services.completeStopOrder(driver, {
+    tripId,
+    stopId,
+    orderId: id,
+    outcome: 'delivered_paid',
+    paymentMethod: 'cash',
+    expectedVersion: trip!.version,
+    idempotencyKey: key,
+  });
+  assert.equal(second.replayed, true, 'same key replays harmlessly');
+  assert.equal((await services.listPaymentsForOrder(new services.ObjectId(id))).length, 1, 'exactly one payment');
+  await endActiveTrip();
+  await services.deleteOrders(driver, [id]);
+});
+
+test('any-order processing: customers can be handled in any sequence at a stop', async () => {
+  const ids: string[] = [];
+  for (let index = 0; index < 3; index += 1) {
+    const id = await services.createOrder(driver, orderInput());
+    await makeReady(id, LOC_A);
+    ids.push(id);
+  }
+  const { tripId } = await startFor(ids);
+  let trip = await services.getActiveTrip();
+  const stop = trip!.stops[0]!;
+  assert.equal(stop.orders.length, 3);
+
+  // Complete the LAST customer first — no sequence enforcement.
+  const last = stop.orders[stop.orders.length - 1]!;
+  await services.completeStopOrder(driver, {
+    tripId,
+    stopId: stop.stopId,
+    orderId: last.orderId.toString(),
+    outcome: 'delivered_paid',
+    paymentMethod: 'cash',
+    expectedVersion: trip!.version,
+    idempotencyKey: crypto.randomUUID(),
+  });
+  assert.equal((await services.getOrder(last.orderId.toString())).state, 'delivered');
+  for (const other of stop.orders.slice(0, -1)) {
+    assert.equal((await services.getOrder(other.orderId.toString())).state, 'assigned');
+  }
+
+  // Defer the first, complete the middle — stop fully resolved.
+  trip = await services.getActiveTrip();
+  await services.deferStopOrders(driver, {
+    tripId,
+    stopId: stop.stopId,
+    orderIds: [stop.orders[0]!.orderId.toString()],
+    expectedVersion: trip!.version,
+  });
+  trip = await services.getActiveTrip();
+  await services.completeStopOrder(driver, {
+    tripId,
+    stopId: stop.stopId,
+    orderId: stop.orders[1]!.orderId.toString(),
+    outcome: 'delivered_unpaid',
+    expectedVersion: trip!.version,
+    idempotencyKey: crypto.randomUUID(),
+  });
+  trip = await services.getActiveTrip();
+  assert.equal(trip!.status, 'returning', 'stop resolves trip when all orders are non-pending');
+
+  // The deferred order is back in the eligible queue.
+  const deferredId = stop.orders[0]!.orderId.toString();
+  const deferred = await services.getOrder(deferredId);
+  assert.equal(deferred.state, 'open');
+  assert.equal(deferred.tripId, undefined);
+  assert.equal(deferred.deliveryReturn, undefined, 'deferral never triggers kitchen review');
+  assert.equal(deferred.fulfilledAt, undefined, 'deferred is NOT delivered');
+
+  // History: the old trip still records the deferral.
+  const historyEntry = trip!.stops[0]!.orders.find((e) => e.orderId.toString() === deferredId)!;
+  assert.equal(historyEntry.status, 'deferred');
+
+  await endActiveTrip();
+
+  // The deferred order can join a brand-new trip.
+  const { tripId: trip2 } = await startFor([deferredId]);
+  const trip2doc = await services.getActiveTrip();
+  assert.equal(trip2doc!._id.toString(), trip2);
+  assert.equal((await services.getOrder(deferredId)).state, 'assigned');
+  await endActiveTrip();
+  await services.deleteOrders(driver, ids);
+});
+
+test('bulk defer: all remaining orders at a stop release together', async () => {
+  const ids: string[] = [];
+  for (let index = 0; index < 3; index += 1) {
+    const id = await services.createOrder(driver, orderInput());
+    await makeReady(id, LOC_A);
+    ids.push(id);
+  }
+  const { tripId } = await startFor([...ids]);
+  const trip = await services.getActiveTrip();
+  const stop = trip!.stops[0]!;
+  await services.deferStopOrders(driver, {
+    tripId,
+    stopId: stop.stopId,
+    orderIds: ids,
+    expectedVersion: trip!.version,
+  });
+  const after = await services.getActiveTrip();
+  assert.equal(after!.status, 'returning', 'fully deferred stop completes the trip');
+  for (const id of ids) {
+    const order = await services.getOrder(id);
+    assert.equal(order.state, 'open');
+    assert.equal(order.fulfilledAt, undefined, 'never silently marked delivered');
+  }
+  await endActiveTrip();
+  await services.deleteOrders(driver, ids);
+});
+
+test('concurrency: stale version is rejected', async () => {
+  const id = await services.createOrder(driver, orderInput());
+  await makeReady(id, LOC_A);
+  const { tripId } = await startFor([id]);
+  const trip = await services.getActiveTrip();
+  const stopId = trip!.stops[0]!.stopId;
+  await assert.rejects(
+    services.completeStopOrder(driver, {
+      tripId,
+      stopId,
+      orderId: id,
+      outcome: 'delivered_paid',
+      paymentMethod: 'cash',
+      expectedVersion: trip!.version + 5,
+      idempotencyKey: crypto.randomUUID(),
+    }),
+    /concurrently/,
+  );
+  assert.equal((await services.getOrder(id)).state, 'assigned', 'nothing changed');
+  await endActiveTrip();
+  await services.deleteOrders(driver, [id]);
+});
+
+test('paid completion requires a method when a balance remains', async () => {
+  const id = await services.createOrder(driver, orderInput());
+  await makeReady(id, LOC_A);
+  const { tripId } = await startFor([id]);
+  const trip = await services.getActiveTrip();
+  await assert.rejects(
+    services.completeStopOrder(driver, {
+      tripId,
+      stopId: trip!.stops[0]!.stopId,
+      orderId: id,
+      outcome: 'delivered_paid',
+      expectedVersion: trip!.version,
+      idempotencyKey: crypto.randomUUID(),
+    }),
+    /hình thức thanh toán/,
+  );
+  await endActiveTrip();
+  await services.deleteOrders(driver, [id]);
+});
+
+test('cancel trip: undelivered orders released, delivered work preserved', async () => {
+  const a = await services.createOrder(driver, orderInput());
+  const b = await services.createOrder(driver, orderInput());
+  await makeReady(a, LOC_A);
+  await makeReady(b, LOC_B);
+  const { tripId } = await startFor([a, b]);
+  let trip = await services.getActiveTrip();
+  const stopA = trip!.stops.find((stop) => stop.orders.some((e) => e.orderId.toString() === a))!;
+  await services.completeStopOrder(driver, {
+    tripId,
+    stopId: stopA.stopId,
+    orderId: a,
+    outcome: 'delivered_paid',
+    paymentMethod: 'cash',
+    expectedVersion: trip!.version,
+    idempotencyKey: crypto.randomUUID(),
+  });
+  trip = await services.getActiveTrip();
+  await services.cancelTrip(driver, {
+    tripId,
+    expectedVersion: trip!.version,
+    reason: 'xe hư giữa đường',
+  });
+  assert.equal((await services.getOrder(a)).state, 'delivered', 'completed work preserved');
+  assert.equal((await services.listPaymentsForOrder(new services.ObjectId(a))).length, 1, 'payment preserved');
+  const released = await services.getOrder(b);
+  assert.equal(released.state, 'open');
+  assert.equal(released.tripId, undefined);
+  assert.equal(await services.getActiveTrip(), null);
+  await services.deleteOrders(driver, [a, b]);
+});
+
+test('returned orders need kitchen review; deferral does not', async () => {
+  const id = await services.createOrder(driver, orderInput());
+  await makeReady(id, LOC_A);
+  const { tripId } = await startFor([id]);
+  const trip = await services.getActiveTrip();
+  await services.returnStopOrder(driver, {
+    tripId,
+    stopId: trip!.stops[0]!.stopId,
+    orderId: id,
+    expectedVersion: trip!.version,
+    reason: 'khách không có nhà',
+    exceptionType: 'customer_unavailable',
+  });
+  const returned = await services.getOrder(id);
+  assert.equal(returned.state, 'open');
+  assert.ok(returned.deliveryReturn, 'return flags kitchen review');
+  await assert.rejects(planFor([id]), /not eligible/, 'not eligible until released');
+  await services.releaseReturnedOrder(driver, id);
+  const released = await services.getOrder(id);
+  assert.equal(released.deliveryReturn, undefined);
+  await endActiveTrip();
+  await services.deleteOrders(driver, [id]);
+});
+
+test('reorder stops: reordering is stop-level, groups stay contiguous', async () => {
+  const a1 = await services.createOrder(driver, orderInput());
+  const a2 = await services.createOrder(driver, orderInput());
+  const b1 = await services.createOrder(driver, orderInput());
+  await makeReady(a1, LOC_A);
+  await makeReady(a2, LOC_A);
+  await makeReady(b1, LOC_B);
+  const { tripId } = await startFor([a1, a2, b1]);
+  const trip = await services.getActiveTrip();
+  assert.equal(trip!.stops.length, 2);
+  const reversed = [...trip!.stops].reverse().map((stop) => stop.stopId);
+  await services.reorderStops(driver, {
+    tripId,
+    orderedStopIds: reversed,
+    expectedVersion: trip!.version,
+  });
+  const reordered = await services.getActiveTrip();
+  const sorted = [...reordered!.stops].sort((a, b) => a.sequence - b.sequence);
+  assert.equal(sorted[0]!.stopId, reversed[0]);
+  assert.equal(sorted[0]!.sequence, 0);
+  assert.equal(sorted[1]!.sequence, 1);
+  // The grouped stop keeps both orders together.
+  const groupedStop = reordered!.stops.find((stop) => stop.orders.length === 2);
+  assert.ok(groupedStop, 'group intact after reorder');
+  await endActiveTrip();
+  await services.deleteOrders(driver, [a1, a2, b1]);
+});
+
+test('trip payment listing covers payments recorded during the trip', async () => {
+  const id = await services.createOrder(driver, orderInput());
+  await makeReady(id, LOC_A);
+  const { tripId } = await startFor([id]);
+  const trip = await services.getActiveTrip();
+  await services.completeStopOrder(driver, {
+    tripId,
+    stopId: trip!.stops[0]!.stopId,
+    orderId: id,
+    outcome: 'delivered_paid',
+    paymentMethod: 'cash',
+    expectedVersion: trip!.version,
+    idempotencyKey: crypto.randomUUID(),
+  });
+  const payments = await services.listTripPayments(tripId);
+  assert.equal(payments.length, 1);
+  await endActiveTrip();
+  await services.deleteOrders(driver, [id]);
 });

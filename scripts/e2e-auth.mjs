@@ -421,10 +421,10 @@ try {
   // start the trip — atomic claim
   await page.getByRole('button', { name: 'Bắt đầu chuyến giao' }).click();
   await page.waitForURL(/\/delivery\/trip/, { timeout: 60000 });
-  await page.getByText(/Điểm giao 1\//).waitFor({ timeout: 60000 });
+  await page.getByText(/Điểm 1\//).first().waitFor({ timeout: 60000 });
   check(
     await page
-      .getByText(/Điểm giao 1\//)
+      .getByText(/Điểm 1\//)
       .first()
       .isVisible(),
     'active trip shows progress indicator',
@@ -438,7 +438,7 @@ try {
   );
   check(
     await page
-      .getByRole('link', { name: /Gọi khách/ })
+      .locator('a[href^="tel:"]')
       .first()
       .isVisible(),
     'call-customer action available at current stop',
@@ -446,7 +446,7 @@ try {
 
   // trip state survives a full page reload (recovered from MongoDB)
   await page.reload();
-  await page.getByText(/Điểm giao 1\//).waitFor({ timeout: 60000 });
+  await page.getByText(/Điểm 1\//).first().waitFor({ timeout: 60000 });
   check(true, 'active trip recovered after browser refresh');
   await page.screenshot({ path: `${SCREENSHOT_DIR}/ui-active-trip.png`, fullPage: true });
 
@@ -454,6 +454,7 @@ try {
   // nothing is ever marked as delivered
   await page.getByRole('button', { name: 'Hủy chuyến giao' }).click();
   await page.getByText(/Hủy chuyến giao này/).waitFor({ timeout: 60000 });
+  await page.getByPlaceholder('Lý do hủy chuyến').fill('e2e cleanup');
   await page.getByRole('button', { name: 'Xác nhận hủy chuyến' }).click();
   await page.waitForTimeout(2500);
   await page.goto(tripOrderUrl);
@@ -476,29 +477,25 @@ try {
   await page.waitForTimeout(2500);
   await page.getByRole('button', { name: 'Bắt đầu chuyến giao' }).click();
   await page.waitForURL(/\/delivery\/trip/, { timeout: 60000 });
-  await page.getByText(/Điểm giao 1\//).waitFor({ timeout: 60000 });
+  await page.getByText(/Điểm 1\//).first().waitFor({ timeout: 60000 });
   check(true, 'second trip started after cancellation');
 
-  // confirm each stop collecting the full remaining balance until the
-  // returning state appears (the trip may include more than one eligible order)
-  for (let stop = 0; stop < 6; stop += 1) {
+  // complete every order across every stop: tap Hoàn thành, choose cash,
+  // confirm — repeated until the returning state appears
+  for (let step = 0; step < 12; step += 1) {
     const returning = await page
       .getByText('Đã giao hết đơn. Quay về điểm xuất phát.')
       .first()
       .isVisible()
       .catch(() => false);
     if (returning) break;
-    await page.getByRole('button', { name: 'Xác nhận đã giao' }).click();
+    // open the first pending order's completion panel
+    await page.getByRole('button', { name: 'Hoàn thành' }).first().click();
     await page.waitForTimeout(900);
-    const collectFull = page.getByRole('button', { name: /Thu đủ số còn lại/ });
-    if (await collectFull.count()) {
-      await collectFull.first().click();
-    } else {
-      await page
-        .getByRole('button', { name: /Khách đã trả đủ/ })
-        .first()
-        .click();
-    }
+    // inside the confirm panel: cash is preselected — press the confirm button
+    // (the panel's Hoàn thành button re-renders; click the last one in view)
+    const confirmButtons = page.getByRole('button', { name: 'Hoàn thành' });
+    await confirmButtons.first().click();
     await page.waitForTimeout(2500);
   }
   await page
@@ -508,7 +505,7 @@ try {
   check(true, 'returning state appears after final stop completed');
 
   // end the trip explicitly
-  await page.getByRole('button', { name: 'Kết thúc chuyến giao' }).click();
+  await page.getByRole('button', { name: 'Kết thúc chuyến giao' }).first().click();
   await page.getByText('Kết thúc chuyến giao này?').waitFor({ timeout: 60000 });
   await page.getByRole('button', { name: 'Kết thúc chuyến giao' }).first().click();
   await page.waitForTimeout(2000);

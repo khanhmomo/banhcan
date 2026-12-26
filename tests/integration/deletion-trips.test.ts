@@ -22,8 +22,8 @@ let services: {
   resolveOrderLocation: typeof import('../../src/server/services/orders.ts').resolveOrderLocation;
   planTrip: typeof import('../../src/server/services/trips.ts').planTrip;
   startTrip: typeof import('../../src/server/services/trips.ts').startTrip;
-  completeStop: typeof import('../../src/server/services/trips.ts').completeStop;
-  returnStop: typeof import('../../src/server/services/trips.ts').returnStop;
+  completeStopOrder: typeof import('../../src/server/services/trips.ts').completeStopOrder;
+  returnStopOrder: typeof import('../../src/server/services/trips.ts').returnStopOrder;
   cancelTrip: typeof import('../../src/server/services/trips.ts').cancelTrip;
   endTrip: typeof import('../../src/server/services/trips.ts').endTrip;
   deleteTrips: typeof import('../../src/server/services/trips.ts').deleteTrips;
@@ -64,18 +64,18 @@ function orderInput(overrides: Record<string, unknown> = {}) {
   };
 }
 
-async function makeRoutable(orderId: string) {
+async function makeRoutable(orderId: string, lat = 29.76, lng = -95.36) {
   const order = await services.getOrder(orderId);
   await services.resolveOrderLocation(driver, orderId, {
-    text: 'https://www.google.com/maps/place/X/@29.76,-95.36,17z/data=!3m1!4b1!4m2!3m1!1sChIJd8BlQ2bQI4cRLm2VnKjVk3M',
+    text: `https://www.google.com/maps/place/X/@${lat},${lng},17z/data=!3m1!4b1!4m2!3m1!1sChIJd8BlQ2bQI4cRLm2VnKjVk3M`,
     confirmManual: true,
     saveAsLocationName: '',
     expectedVersion: order.version,
   });
 }
 
-async function makeReady(orderId: string) {
-  await makeRoutable(orderId);
+async function makeReady(orderId: string, lat?: number, lng?: number) {
+  await makeRoutable(orderId, lat, lng);
   const order = await services.getOrder(orderId);
   for (const item of order.items) {
     await services.setKitchenUnitState(kitchen, orderId, item.itemId, 'packed');
@@ -90,7 +90,6 @@ async function startFor(orderIds: string[]) {
   return services.startTrip(driver, {
     businessDate,
     orderedIds: proposal.orderedIds,
-    origin: proposal.origin,
     routeMetadata: {
       provider: proposal.provider,
       optimized: proposal.optimized,
@@ -109,21 +108,24 @@ async function freshOrder() {
   return id;
 }
 
-/** End whatever trip is active by returning all unresolved stops — test cleanup. */
+/** End whatever trip is active by returning all unresolved entries — test cleanup. */
 async function forceEndActiveTrip() {
   const trip = await services.getActiveTrip();
   if (!trip) return;
   for (const stop of trip.stops) {
-    if (stop.status !== 'pending' && stop.status !== 'skipped') continue;
-    const fresh = await services.getActiveTrip();
-    if (!fresh) break;
-    await services.returnStop(driver, {
-      tripId: trip._id.toString(),
-      stopId: stop.stopId,
-      expectedVersion: fresh.version,
-      exceptionType: 'returned',
-      reason: 'test cleanup',
-    });
+    for (const entry of stop.orders) {
+      if (entry.status !== 'pending') continue;
+      const fresh = await services.getActiveTrip();
+      if (!fresh) break;
+      await services.returnStopOrder(driver, {
+        tripId: trip._id.toString(),
+        stopId: stop.stopId,
+        orderId: entry.orderId.toString(),
+        expectedVersion: fresh.version,
+        exceptionType: 'customer_unavailable',
+        reason: 'test cleanup',
+      });
+    }
   }
   const returning = await services.getActiveTrip();
   if (returning) {
@@ -183,8 +185,8 @@ before(async () => {
     resolveOrderLocation: orders.resolveOrderLocation,
     planTrip: trips.planTrip,
     startTrip: trips.startTrip,
-    completeStop: trips.completeStop,
-    returnStop: trips.returnStop,
+    completeStopOrder: trips.completeStopOrder,
+    returnStopOrder: trips.returnStopOrder,
     cancelTrip: trips.cancelTrip,
     endTrip: trips.endTrip,
     deleteTrips: trips.deleteTrips,
@@ -256,16 +258,17 @@ test('deletion: order in an active trip is safely removed from the trip', async 
     .findOne({ _id: new services.ObjectId(started.tripId) });
   await client.close();
 
-  assert.equal(tripAfter!.status, 'active', 'trip continues with remaining stop');
-  const stopA = tripAfter!.stops.find(
-    (stop: { orderId: { toString(): string } }) => stop.orderId.toString() === a,
-  );
-  const stopB = tripAfter!.stops.find(
-    (stop: { orderId: { toString(): string } }) => stop.orderId.toString() === b,
-  );
-  assert.equal(stopA.status, 'canceled', 'deleted order stop canceled');
-  assert.equal(stopA.exceptionType, 'orderDeleted');
-  assert.equal(stopB.status, 'pending', 'other stop untouched');
+  assert.equal(tripAfter!.status, 'active', 'trip continues with remaining orders');
+  const entries = tripAfter!.stops.flatMap((stop: { orders: Array<{ orderId: { toString(): string }; status: string; exceptionType?: string }> }) => stop.orders);
+  const entryA = entries.find(
+    (entry: { orderId: { toString(): string } }) => entry.orderId.toString() === a,
+  )!;
+  const entryB = entries.find(
+    (entry: { orderId: { toString(): string } }) => entry.orderId.toString() === b,
+  )!;
+  assert.equal(entryA.status, 'canceled', 'deleted order entry canceled');
+  assert.equal(entryA.exceptionType, 'orderDeleted');
+  assert.equal(entryB.status, 'pending', 'other order untouched');
 
   // the deleted order itself is released: state reset to open, trip cleared,
   // so restoration never resurrects a broken assignment
@@ -314,14 +317,15 @@ test('deletion: order in a returning trip deletes cleanly', async () => {
   const started = await startFor([a, b]);
   // complete stop A so we can reach returning after canceling B via deletion
   let trip = await services.getActiveTrip();
-  const stopA = trip!.stops.find((stop) => stop.orderId.toString() === a)!;
-  await services.completeStop(driver, {
+  const stopA = trip!.stops.find((stop) => stop.orders.some((entry) => entry.orderId.toString() === a))!;
+  await services.completeStopOrder(driver, {
     tripId: started.tripId,
     stopId: stopA.stopId,
+    orderId: a,
+    outcome: 'delivered_paid',
+    paymentMethod: 'cash',
     expectedVersion: trip!.version,
     idempotencyKey: crypto.randomUUID(),
-    payment: { amountCents: stopA.totalCents, method: 'cash' },
-    confirmUnpaid: false,
   });
   // delete B — the only remaining stop → trip becomes returning
   await services.deleteOrders(driver, [b]);
@@ -350,13 +354,15 @@ test('deletion: orders of a closed trip delete freely; trip record preserved', a
   const started = await startFor([a]);
   const trip = await services.getActiveTrip();
   const stop = trip!.stops[0]!;
-  await services.completeStop(driver, {
+  const targetEntry = stop.orders.find((entry) => entry.status === 'pending')!;
+  await services.completeStopOrder(driver, {
     tripId: started.tripId,
     stopId: stop.stopId,
+    orderId: targetEntry.orderId.toString(),
+    outcome: 'delivered_paid',
+    paymentMethod: 'zelle',
     expectedVersion: trip!.version,
     idempotencyKey: crypto.randomUUID(),
-    payment: { amountCents: stop.totalCents, method: 'zelle' },
-    confirmUnpaid: false,
   });
   const returning = await services.getActiveTrip();
   await services.endTrip(driver, {
@@ -386,23 +392,23 @@ test('cancelTrip: releases unresolved orders, preserves deliveries and payments'
   let trip = await services.getActiveTrip();
 
   // complete stop A with a payment first
-  const stopA = trip!.stops.find((stop) => stop.orderId.toString() === a)!;
-  await services.completeStop(driver, {
+  const stopA = trip!.stops.find((stop) => stop.orders.some((entry) => entry.orderId.toString() === a))!;
+  await services.completeStopOrder(driver, {
     tripId: started.tripId,
     stopId: stopA.stopId,
+    orderId: a,
+    outcome: 'delivered_paid',
+    paymentMethod: 'cash',
     expectedVersion: trip!.version,
     idempotencyKey: crypto.randomUUID(),
-    payment: { amountCents: stopA.totalCents, method: 'cash' },
-    confirmUnpaid: false,
   });
 
   trip = await services.getActiveTrip();
-  const { releasedCount } = await services.cancelTrip(driver, {
+  await services.cancelTrip(driver, {
     tripId: started.tripId,
     expectedVersion: trip!.version,
     reason: 'test cancellation',
   });
-  assert.equal(releasedCount, 1, 'one unresolved order released');
 
   // trip canceled, no active trip remains
   assert.equal(await services.getActiveTrip(), null);
@@ -423,12 +429,13 @@ test('cancelTrip: releases unresolved orders, preserves deliveries and payments'
   const payments = await services.listPaymentsForOrder(new services.ObjectId(a));
   assert.equal(payments.length, 1);
 
-  // idempotent
-  const again = await services.cancelTrip(driver, {
+  // idempotent — a second cancel is a no-op, state unchanged
+  await services.cancelTrip(driver, {
     tripId: started.tripId,
     expectedVersion: canceled.version + 1,
+    reason: 'idempotency check',
   });
-  assert.equal(again.releasedCount, 0);
+  assert.equal((await services.getOrder(b)).state, 'open');
 
   await services.deleteOrders(driver, [a, b]);
   await services.permanentDeleteOrders(driver, [a, b]);
@@ -442,13 +449,15 @@ test('trip deletion: hides from history without touching orders or payments', as
   const started = await startFor([a]);
   const trip = await services.getActiveTrip();
   const stop = trip!.stops[0]!;
-  await services.completeStop(driver, {
+  const targetEntry = stop.orders.find((entry) => entry.status === 'pending')!;
+  await services.completeStopOrder(driver, {
     tripId: started.tripId,
     stopId: stop.stopId,
+    orderId: targetEntry.orderId.toString(),
+    outcome: 'delivered_paid',
+    paymentMethod: 'venmo',
     expectedVersion: trip!.version,
     idempotencyKey: crypto.randomUUID(),
-    payment: { amountCents: stop.totalCents, method: 'venmo' },
-    confirmUnpaid: false,
   });
   const returning = await services.getActiveTrip();
   await services.endTrip(driver, {
@@ -464,16 +473,16 @@ test('trip deletion: hides from history without touching orders or payments', as
   // active trips cannot be deleted — guard on a fresh active trip
   const c = await freshOrder();
   const activeStarted = await startFor([c]);
-  await assert.rejects(services.deleteTrips(driver, [activeStarted.tripId]), /[Aa]ctive/);
+  await assert.rejects(services.deleteTrips(driver, [activeStarted.tripId]), /hoạt động|[Aa]ctive/);
   const activeTrip = await services.getActiveTrip();
   await services.cancelTrip(driver, {
     tripId: activeStarted.tripId,
     expectedVersion: activeTrip!.version,
+    reason: 'test cleanup',
   });
 
   // delete the closed trip
-  const { deletedCount } = await services.deleteTrips(driver, [started.tripId]);
-  assert.equal(deletedCount, 1);
+  await services.deleteTrips(driver, [started.tripId]);
   assert.ok(
     !(await services.listTripsForDate(businessDate)).some(
       (candidate) => candidate._id.toString() === started.tripId,
@@ -535,7 +544,6 @@ test('financial consistency: trip deletion does not change order revenue', async
   const started = await services.startTrip(driver, {
     businessDate: reportDate,
     orderedIds: proposal.orderedIds,
-    origin: proposal.origin,
     routeMetadata: {
       provider: proposal.provider,
       optimized: proposal.optimized,
@@ -548,13 +556,15 @@ test('financial consistency: trip deletion does not change order revenue', async
   });
   const trip = await services.getActiveTrip();
   const stop = trip!.stops[0]!;
-  await services.completeStop(driver, {
+  const targetEntry = stop.orders.find((entry) => entry.status === 'pending')!;
+  await services.completeStopOrder(driver, {
     tripId: started.tripId,
     stopId: stop.stopId,
+    orderId: targetEntry.orderId.toString(),
+    outcome: 'delivered_paid',
+    paymentMethod: 'cash',
     expectedVersion: trip!.version,
     idempotencyKey: crypto.randomUUID(),
-    payment: { amountCents: stop.totalCents, method: 'cash' },
-    confirmUnpaid: false,
   });
   const returning = await services.getActiveTrip();
   await services.endTrip(driver, {

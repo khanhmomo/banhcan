@@ -161,9 +161,12 @@ export default async function ReportsPage({
         </section>
 
         <section className="min-w-0 rounded-lg border border-border bg-card">
-          <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
-            {vi.reports.outstandingTitle}{' '}
-          </h2>
+          <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
+            <h2 className="text-sm font-semibold">{vi.reports.outstandingTitle}</h2>
+            <Link href="/receivables" className="text-xs font-medium text-primary underline">
+              Chưa thu tiền →
+            </Link>
+          </div>
           {outstanding.length ? (
             <ul className="max-h-80 divide-y divide-border/60 overflow-y-auto">
               {outstanding.map(({ order, balanceCents }) => (

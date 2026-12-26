@@ -75,10 +75,11 @@ export default async function TripHistoryPage({
       ) : (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
           {enriched.map(({ trip, duringCents, byMethod }) => {
-            const delivered = trip.stops.filter((stop) => stop.status === 'delivered');
-            const unsuccessful = trip.stops.filter((stop) => stop.status === 'returned');
-            const preDepartureCents = trip.stops.reduce(
-              (sum, stop) => sum + (stop.paidAtStartCents ?? 0),
+            const entries = trip.stops.flatMap((stop) => stop.orders);
+            const delivered = entries.filter((order) => order.status === 'delivered');
+            const unsuccessful = entries.filter((order) => order.status === 'returned');
+            const preDepartureCents = entries.reduce(
+              (sum, order) => sum + (order.paidAtStartCents ?? 0),
               0,
             );
             return (
@@ -103,7 +104,10 @@ export default async function TripHistoryPage({
                 <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 px-4 py-3 text-sm sm:grid-cols-3">
                   <p>
                     <span className="text-muted-foreground">{vi.trips.ordersInTrip}: </span>
-                    <span className="font-medium tabular-nums">{trip.stops.length}</span>
+                    <span className="font-medium tabular-nums">
+                      {trip.stops.length} {vi.trips.stopsUnit} · {entries.length}{' '}
+                      {vi.trips.ordersUnit}
+                    </span>
                   </p>
                   <p>
                     <span className="text-muted-foreground">{vi.trips.deliveredCount}: </span>
@@ -153,27 +157,37 @@ export default async function TripHistoryPage({
                   ))}
                 </div>
                 <ul className="border-t border-border/60 px-4 py-2">
-                  {trip.stops.map((stop) => (
-                    <li
-                      key={stop.stopId}
-                      className="flex items-center gap-2 py-1 text-xs text-muted-foreground"
-                    >
-                      <span
-                        className={
-                          stop.status === 'delivered'
-                            ? 'font-medium text-success'
-                            : stop.status === 'canceled'
-                              ? 'font-medium text-muted-foreground'
-                              : 'font-medium text-destructive'
-                        }
+                  {trip.stops.flatMap((stop) =>
+                    stop.orders.map((order) => (
+                      <li
+                        key={order.orderId.toString()}
+                        className="flex items-center gap-2 py-1 text-xs text-muted-foreground"
                       >
-                        {stop.status === 'delivered' ? '✓' : stop.status === 'canceled' ? '✕' : '↩'}
-                      </span>
-                      <span className="font-medium text-foreground">{stop.customerName}</span>
-                      <span className="tabular-nums">{stop.orderNumber}</span>
-                      {stop.exceptionReason ? <span>— {stop.exceptionReason}</span> : null}
-                    </li>
-                  ))}
+                        <span
+                          className={
+                            order.status === 'delivered'
+                              ? 'font-medium text-success'
+                              : order.status === 'canceled'
+                                ? 'font-medium text-muted-foreground'
+                                : 'font-medium text-destructive'
+                          }
+                        >
+                          {order.status === 'delivered'
+                            ? order.outcome === 'delivered_unpaid'
+                              ? '◐'
+                              : '✓'
+                            : order.status === 'deferred'
+                              ? '⏳'
+                              : order.status === 'canceled'
+                                ? '✕'
+                                : '↩'}
+                        </span>
+                        <span className="font-medium text-foreground">{order.customerName}</span>
+                        <span className="tabular-nums">{order.orderNumber}</span>
+                        {order.exceptionReason ? <span>— {order.exceptionReason}</span> : null}
+                      </li>
+                    )),
+                  )}
                 </ul>
                 {trip.status === 'closed' || trip.status === 'canceled' ? (
                   <div className="border-t border-border/60 px-4 py-2">

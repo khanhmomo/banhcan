@@ -184,27 +184,21 @@ export type CounterDocument = {
   sequence: number;
 };
 
-export type TripStopStatus = 'pending' | 'delivered' | 'skipped' | 'returned' | 'canceled';
+export type TripStopOrderStatus = 'pending' | 'delivered' | 'deferred' | 'returned' | 'canceled';
 
 /**
- * Immutable per-stop snapshot captured when the trip starts. The order
- * remains the source of truth for payment state (queried live); everything
- * the driver needs offline-ish is snapshot here.
+ * One order inside a delivery stop. Delivery status is independent of
+ * payment status: 'delivered' with outcome 'delivered_unpaid' means the
+ * food changed hands while money is still owed — confirmable later, even
+ * after the trip closes. 'deferred' preserves the historical record that
+ * the order was assigned to this stop while the order itself is released
+ * back to the delivery queue for a future trip.
  */
-export type TripStop = {
-  stopId: string;
+export type TripStopOrder = {
   orderId: ObjectId;
-  sequence: number;
-  status: TripStopStatus;
   orderNumber: string;
   customerName: string;
   customerPhone: string;
-  addressText: string;
-  formattedAddress?: string;
-  googleMapsUrl?: string;
-  placeId?: string;
-  lat?: number;
-  lng?: number;
   unit?: string;
   deliveryInstructions: string;
   itemsSummary: {
@@ -218,17 +212,40 @@ export type TripStop = {
    * collections from money collected during the trip. */
   paidAtStartCents?: number;
   requestedWindow?: { startLocal: string; endLocal: string };
+  status: TripStopOrderStatus;
+  outcome?: 'delivered_paid' | 'delivered_unpaid';
   completedAt?: Date;
   completionIdempotencyKey?: string;
   exceptionType?:
     | 'customer_unavailable'
     | 'incorrect_address'
-    | 'skipped'
+    | 'deferred'
     | 'returned'
     | 'orderDeleted'
     | 'tripCanceled';
   exceptionReason?: string;
-  /** Seconds of travel time estimated to reach this stop, when optimized. */
+};
+
+/**
+ * A delivery stop: one physical location serving one or more orders.
+ * Multiple customers sharing a pickup point (e.g. Chợ Tân Bình) form a
+ * single stop — the driver processes their orders in any order of arrival.
+ * Location identity never relies on raw address text alone: verified place
+ * IDs win, then coordinates, then normalized formatted/original text.
+ */
+export type TripStop = {
+  stopId: string;
+  sequence: number;
+  /** Stable grouping identity computed at trip creation. */
+  locationKey: string;
+  addressText: string;
+  formattedAddress?: string;
+  googleMapsUrl?: string;
+  placeId?: string;
+  lat?: number;
+  lng?: number;
+  orders: TripStopOrder[];
+  /** Travel estimate to reach this stop, when optimized. */
   legDistanceMeters?: number | null;
   legDurationSeconds?: number | null;
 };

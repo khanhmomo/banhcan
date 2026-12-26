@@ -23,7 +23,7 @@ let services: {
   planTrip: typeof import('../../src/server/services/trips.ts').planTrip;
   startTrip: typeof import('../../src/server/services/trips.ts').startTrip;
   endTrip: typeof import('../../src/server/services/trips.ts').endTrip;
-  completeStop: typeof import('../../src/server/services/trips.ts').completeStop;
+  completeStopOrder: typeof import('../../src/server/services/trips.ts').completeStopOrder;
   getActiveTrip: typeof import('../../src/server/services/trips.ts').getActiveTrip;
   setDeliveryOrigin: typeof import('../../src/server/services/settings.ts').setDeliveryOrigin;
   getDeliveryOrigin: typeof import('../../src/server/services/settings.ts').getDeliveryOrigin;
@@ -60,11 +60,11 @@ const ORIGIN_A =
 const ORIGIN_B =
   'https://www.google.com/maps/place/NewHome/@29.75,-95.35,17z/data=!3m1!4b1!4m2!3m1!1sChIJd8BlQ2bQI4cRLm2VnKjVk3M';
 
-async function makeReadyOrder() {
+async function makeReadyOrder(lat = 29.76, lng = -95.36, placeId = 'ChIJd8BlQ2bQI4cRLm2VnKjVk3M') {
   const orderId = await services.createOrder(driver, orderInput());
   const order = await services.getOrder(orderId);
   await services.resolveOrderLocation(driver, orderId, {
-    text: 'https://www.google.com/maps/place/X/@29.76,-95.36,17z/data=!3m1!4b1!4m2!3m1!1sChIJd8BlQ2bQI4cRLm2VnKjVk3M',
+    text: `https://www.google.com/maps/place/X/@${lat},${lng},17z/data=!3m1!4b1!4m2!3m1!1s${placeId}`,
     confirmManual: true,
     saveAsLocationName: '',
     expectedVersion: order.version,
@@ -105,7 +105,7 @@ before(async () => {
     planTrip: trips.planTrip,
     startTrip: trips.startTrip,
     endTrip: trips.endTrip,
-    completeStop: trips.completeStop,
+    completeStopOrder: trips.completeStopOrder,
     getActiveTrip: trips.getActiveTrip,
     setDeliveryOrigin: settings.setDeliveryOrigin,
     getDeliveryOrigin: settings.getDeliveryOrigin,
@@ -150,7 +150,7 @@ test('unresolvable origin text is rejected at save time', async () => {
 test('plan uses the configured origin with one-way totals — no return leg', async () => {
   await services.setDeliveryOrigin(driver, { text: ORIGIN_A });
   const first = await makeReadyOrder();
-  const second = await makeReadyOrder();
+  const second = await makeReadyOrder(29.72, -95.44, 'ChIJSecondStopXxxxxxxxxxxxx');
   const proposal = await services.planTrip(driver, { businessDate, orderIds: [first, second] });
 
   assert.ok(proposal.origin.text.includes('google.com'), 'origin is the configured address');
@@ -214,14 +214,16 @@ test('origin snapshot is frozen at trip creation — later setting changes do no
   // Close out the active trip so later tests are unaffected.
   const active = await services.getActiveTrip();
   for (const stop of active!.stops) {
-    await services.completeStop(driver, {
-      tripId: started.tripId,
-      stopId: stop.stopId,
-      outcome: 'delivered_unpaid',
-      confirmUnpaid: true,
-      idempotencyKey: crypto.randomUUID(),
-      expectedVersion: (await services.getActiveTrip())!.version,
-    });
+    for (const entry of stop.orders) {
+      await services.completeStopOrder(driver, {
+        tripId: started.tripId,
+        stopId: stop.stopId,
+        orderId: entry.orderId.toString(),
+        outcome: 'delivered_unpaid',
+        idempotencyKey: crypto.randomUUID(),
+        expectedVersion: (await services.getActiveTrip())!.version,
+      });
+    }
   }
   const closing = await services.getActiveTrip();
   await services.endTrip(driver, { tripId: started.tripId, expectedVersion: closing!.version });

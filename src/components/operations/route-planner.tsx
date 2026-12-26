@@ -73,12 +73,15 @@ export function RoutePlanner({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function move(index: number, direction: -1 | 1) {
+  function move(stopIndex: number, direction: -1 | 1) {
     if (!proposal) return;
-    const next = [...ids];
-    const target = index + direction;
-    if (target < 0 || target >= next.length) return;
-    [next[index], next[target]] = [next[target]!, next[index]!];
+    const target = stopIndex + direction;
+    if (target < 0 || target >= proposal.stops.length) return;
+    // Reordering is stop-level: swap the contiguous order-id blocks of the
+    // two stops, then recompute costs for that exact manual sequence.
+    const blocks = proposal.stops.map((stop) => stop.orders.map((order) => order.orderId));
+    [blocks[stopIndex], blocks[target]] = [blocks[target]!, blocks[stopIndex]!];
+    const next = blocks.flat();
     setIds(next);
     void plan(next, true);
   }
@@ -208,7 +211,8 @@ export function RoutePlanner({
             ))}
           </div>
           <p className="text-xs text-muted-foreground">
-            {vi.trips.stopsCount(proposal.stops.length)} · {proposal.totals.trays}{' '}
+            {vi.trips.stopsCount(proposal.stops.length)} · {proposal.totals.orderCount}{' '}
+            {vi.trips.ordersUnit} · {proposal.totals.trays}{' '}
             {vi.trips.traysCount} · {proposal.totals.individuals} {vi.trips.portionsCount} ·{' '}
             {vi.trips.collected} {formatCents(proposal.totals.collectedCents)}
             {proposal.optimized ? ` · ${vi.trips.optimizedLabel}` : ''} · {vi.trips.stopServiceNote}
@@ -218,7 +222,7 @@ export function RoutePlanner({
           <ol className="grid grid-cols-[minmax(0,1fr)] gap-2">
             {proposal.stops.map((stop, index) => (
               <li
-                key={stop.orderId}
+                key={stop.locationKey}
                 className="flex items-start gap-3 rounded-lg border border-border bg-card px-3 py-2.5"
               >
                 <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground">
@@ -226,15 +230,14 @@ export function RoutePlanner({
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-baseline gap-x-2">
-                    <span className="text-sm font-semibold text-foreground">
-                      {stop.customerName}
-                    </span>
-                    <span className="text-xs text-muted-foreground tabular-nums">
-                      {stop.orderNumber}
-                    </span>
                     {stop.etaLocal ? (
                       <span className="text-xs font-medium text-foreground tabular-nums">
                         ~{stop.etaLocal}
+                      </span>
+                    ) : null}
+                    {stop.orders.length > 1 ? (
+                      <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                        {stop.orders.length} đơn cùng điểm
                       </span>
                     ) : null}
                   </div>
@@ -246,41 +249,55 @@ export function RoutePlanner({
                         formattedAddress: stop.formattedAddress,
                         googleMapsUrl: stop.googleMapsUrl,
                       })}
-                      {stop.unit ? ` · ${stop.unit}` : ''}
                     </span>
                   </p>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs">
-                    {stop.windowStart ? (
-                      <span className="tabular-nums text-muted-foreground">
-                        {stop.windowStart}
-                        {stop.windowEnd ? `–${stop.windowEnd}` : ''}
-                      </span>
-                    ) : null}
-                    <span className="text-muted-foreground">
-                      {[
-                        stop.trays ? `${stop.trays} ${vi.trips.traysCount}` : '',
-                        stop.individuals ? `${stop.individuals} ${vi.trips.portionsCount}` : '',
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </span>
-                    {stop.balanceCents > 0 ? (
-                      <span className="font-semibold text-warning tabular-nums">
-                        {vi.delivery.collect} {formatCents(stop.balanceCents)}
-                      </span>
-                    ) : (
-                      <span className="font-medium text-success">{vi.delivery.paidInFull}</span>
-                    )}
-                    {stop.allergyNotes.length ? (
-                      <span className="flex items-center gap-1 font-medium text-destructive">
-                        <TriangleAlert className="size-3" aria-hidden />
-                        {stop.allergyNotes.join(', ')}
-                      </span>
-                    ) : null}
-                  </div>
-                  {stop.windowWarning ? (
-                    <p className="mt-1 text-xs font-medium text-warning">{stop.windowWarning}</p>
-                  ) : null}
+                  {stop.orders.map((order) => (
+                    <div key={order.orderId} className="mt-1.5 border-t border-border/50 pt-1.5">
+                      <div className="flex flex-wrap items-baseline gap-x-2">
+                        <span className="text-sm font-semibold text-foreground">
+                          {order.customerName}
+                        </span>
+                        <span className="text-xs text-muted-foreground tabular-nums">
+                          {order.orderNumber}
+                        </span>
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs">
+                        {order.windowStart ? (
+                          <span className="tabular-nums text-muted-foreground">
+                            {order.windowStart}
+                            {order.windowEnd ? `–${order.windowEnd}` : ''}
+                          </span>
+                        ) : null}
+                        <span className="text-muted-foreground">
+                          {[
+                            order.trays ? `${order.trays} ${vi.trips.traysCount}` : '',
+                            order.individuals ? `${order.individuals} ${vi.trips.portionsCount}` : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </span>
+                        {order.unit ? (
+                          <span className="text-muted-foreground">{order.unit}</span>
+                        ) : null}
+                        {order.balanceCents > 0 ? (
+                          <span className="font-semibold text-warning tabular-nums">
+                            {vi.delivery.collect} {formatCents(order.balanceCents)}
+                          </span>
+                        ) : (
+                          <span className="font-medium text-success">{vi.delivery.paidInFull}</span>
+                        )}
+                        {order.allergyNotes.length ? (
+                          <span className="flex items-center gap-1 font-medium text-destructive">
+                            <TriangleAlert className="size-3" aria-hidden />
+                            {order.allergyNotes.join(', ')}
+                          </span>
+                        ) : null}
+                      </div>
+                      {order.windowWarning ? (
+                        <p className="mt-1 text-xs font-medium text-warning">{order.windowWarning}</p>
+                      ) : null}
+                    </div>
+                  ))}
                 </div>
                 <div className="flex shrink-0 flex-col gap-1">
                   <button
@@ -301,15 +318,17 @@ export function RoutePlanner({
                   >
                     <ArrowDown className="size-4" aria-hidden />
                   </button>
-                  <button
-                    type="button"
-                    aria-label={vi.trips.removeFromTrip}
-                    disabled={loading}
-                    onClick={() => remove(stop.orderId)}
-                    className="rounded-md border border-border p-2.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-30"
-                  >
-                    <X className="size-4" aria-hidden />
-                  </button>
+                  {stop.orders.length === 1 ? (
+                    <button
+                      type="button"
+                      aria-label={vi.trips.removeFromTrip}
+                      disabled={loading}
+                      onClick={() => remove(stop.orders[0]!.orderId)}
+                      className="rounded-md border border-border p-2.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-30"
+                    >
+                      <X className="size-4" aria-hidden />
+                    </button>
+                  ) : null}
                 </div>
               </li>
             ))}

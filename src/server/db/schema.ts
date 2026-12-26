@@ -461,6 +461,90 @@ export async function migrateDatabase(db: Db) {
     }
   }
 
+  // Data migration: convert legacy one-order-per-stop trips to the grouped
+  // stop model. Legacy stops carried the order fields flat on the stop
+  // itself (orderId, status, customerName, …); the grouped model nests them
+  // in stop.orders[] with a locationKey. Each legacy stop becomes exactly
+  // one grouped stop containing one order — historical sequencing is
+  // preserved, nothing is merged retroactively. Idempotent: stops that
+  // already carry an orders array are untouched.
+  const legacyStatusMap: Record<string, string> = {
+    pending: 'pending',
+    delivered: 'delivered',
+    skipped: 'deferred',
+    returned: 'returned',
+    canceled: 'canceled',
+  };
+  const legacyTrips = await db
+    .collection('trips')
+    .find({ 'stops.0.orderId': { $exists: true }, 'stops.0.orders': { $exists: false } })
+    .toArray();
+  for (const trip of legacyTrips) {
+    const stops = (trip.stops ?? []).map((stop: Record<string, unknown>, index: number) => {
+      if (Array.isArray(stop.orders)) return stop; // already migrated
+      const lat = typeof stop.lat === 'number' ? (stop.lat as number) : undefined;
+      const lng = typeof stop.lng === 'number' ? (stop.lng as number) : undefined;
+      const placeId = typeof stop.placeId === 'string' ? stop.placeId : undefined;
+      const formatted =
+        typeof stop.formattedAddress === 'string' ? stop.formattedAddress : undefined;
+      const text = typeof stop.addressText === 'string' ? stop.addressText : '';
+      const locationKey = placeId
+        ? `pid:${placeId}`
+        : lat !== undefined && lng !== undefined
+          ? `geo:${lat.toFixed(4)},${lng.toFixed(4)}`
+          : formatted
+            ? `fa:${formatted.toLowerCase().trim()}`
+            : `txt:${text.toLowerCase().trim()}`;
+      const legacyStatus = typeof stop.status === 'string' ? stop.status : 'pending';
+      return {
+        stopId: typeof stop.stopId === 'string' ? stop.stopId : `legacy-${trip._id}-${index}`,
+        sequence: typeof stop.sequence === 'number' ? stop.sequence : index,
+        locationKey,
+        addressText: text,
+        ...(formatted ? { formattedAddress: formatted } : {}),
+        ...(typeof stop.googleMapsUrl === 'string' ? { googleMapsUrl: stop.googleMapsUrl } : {}),
+        ...(placeId ? { placeId } : {}),
+        ...(lat !== undefined ? { lat } : {}),
+        ...(lng !== undefined ? { lng } : {}),
+        orders: [
+          {
+            orderId: stop.orderId,
+            orderNumber: typeof stop.orderNumber === 'string' ? stop.orderNumber : '',
+            customerName: typeof stop.customerName === 'string' ? stop.customerName : '',
+            customerPhone: typeof stop.customerPhone === 'string' ? stop.customerPhone : '',
+            ...(typeof stop.unit === 'string' && stop.unit ? { unit: stop.unit } : {}),
+            deliveryInstructions:
+              typeof stop.deliveryInstructions === 'string' ? stop.deliveryInstructions : '',
+            itemsSummary: {
+              trays: typeof stop.trays === 'number' ? stop.trays : 0,
+              individuals: typeof stop.individuals === 'number' ? stop.individuals : 0,
+              allergyNotes: Array.isArray(stop.allergyNotes) ? stop.allergyNotes : [],
+              customNotes: Array.isArray(stop.customNotes) ? stop.customNotes : [],
+            },
+            totalCents: typeof stop.totalCents === 'number' ? stop.totalCents : 0,
+            paidAtStartCents:
+              typeof stop.paidAtStartCents === 'number' ? stop.paidAtStartCents : 0,
+            ...(stop.requestedWindow ? { requestedWindow: stop.requestedWindow } : {}),
+            status: legacyStatusMap[legacyStatus] ?? 'pending',
+            ...(legacyStatus === 'delivered' ? { outcome: 'delivered_paid' } : {}),
+            ...(stop.completedAt ? { completedAt: stop.completedAt } : {}),
+            ...(typeof stop.exceptionType === 'string' && legacyStatus !== 'skipped'
+              ? { exceptionType: stop.exceptionType }
+              : legacyStatus === 'skipped'
+                ? { exceptionType: 'deferred' }
+                : {}),
+            ...(typeof stop.exceptionReason === 'string'
+              ? { exceptionReason: stop.exceptionReason }
+              : {}),
+          },
+        ],
+        legDistanceMeters: stop.legDistanceMeters ?? null,
+        legDurationSeconds: stop.legDurationSeconds ?? null,
+      };
+    });
+    await db.collection('trips').updateOne({ _id: trip._id }, { $set: { stops } });
+  }
+
   const now = new Date();
   await Promise.all([
     db.collection('products').updateOne(
