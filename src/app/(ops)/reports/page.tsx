@@ -22,6 +22,30 @@ function shortDay(date: string) {
   return WEEKDAY_LABELS[new Date(`${date}T12:00:00Z`).getUTCDay()];
 }
 
+function KpiCard({
+  title,
+  value,
+  valueClass,
+  hint,
+}: {
+  title: string;
+  value: string;
+  valueClass?: string;
+  hint: string;
+}) {
+  return (
+    <div className="flex h-full flex-col rounded-lg border border-border bg-card px-4 py-3.5">
+      <p className="whitespace-nowrap text-xs font-medium text-muted-foreground">{title}</p>
+      <p
+        className={`mt-1 whitespace-nowrap text-xl font-semibold tracking-tight tabular-nums sm:text-2xl ${valueClass ?? ''}`}
+      >
+        {value}
+      </p>
+      <p className="mt-auto pt-0.5 text-xs leading-snug text-muted-foreground">{hint}</p>
+    </div>
+  );
+}
+
 export default async function ReportsPage({
   searchParams,
 }: {
@@ -45,79 +69,51 @@ export default async function ReportsPage({
     listOutstandingOrders(50),
   ]);
   const trendMax = Math.max(...trend.map((day) => Math.abs(day.cents)), 1);
+  const trendEmpty = trend.every((day) => day.cents === 0);
 
   return (
     <div>
       <PageHeader title={vi.reports.title} actions={<DateNav />} />
-      {/* Primary financial figures — explicit definitions and scopes */}
-      <div className="mb-4 grid grid-cols-1 divide-y divide-border overflow-hidden rounded-lg border border-border bg-card sm:grid-cols-2 lg:grid-cols-5 sm:divide-x sm:divide-y-0">
-        <div className="px-4 py-3.5">
-          <p className="text-xs text-muted-foreground">
-            {vi.reports.bookedSales} · {vi.reports.bookedScope} {formatBusinessDate(date)}
-          </p>
-          <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">
-            {formatCents(report.bookedCents)}
-          </p>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {report.orderCount} {vi.reports.ordersCount}
-            {report.canceledCount
-              ? ` · ${report.canceledCount} ${vi.reports.canceledCount}`
-              : ''} · {report.portions.trays} {vi.reports.traysCount}, {report.portions.individual}{' '}
-            {vi.reports.portionsCount}
-          </p>
-        </div>
-        <div className="px-4 py-3.5">
-          <p className="text-xs text-muted-foreground">
-            {vi.reports.collected} · {vi.reports.collectedScope} {formatBusinessDate(date)}
-          </p>
-          <p className="mt-1 text-2xl font-semibold tracking-tight text-success tabular-nums">
-            {formatCents(report.totalReceiptsCents)}
-          </p>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {report.totalRefundsCents
+
+      {/* KPI row — five cards across on desktop, wrapping grid on mobile.
+          Titles are single-line so values align horizontally; the global date
+          selector already shows the day, so cards don't repeat it. */}
+      <div className="mb-4 grid grid-cols-2 items-stretch gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+        <KpiCard
+          title="Doanh thu"
+          value={formatCents(report.bookedCents)}
+          hint={`${report.orderCount} ${vi.reports.ordersCount}${
+            report.canceledCount ? ` · ${report.canceledCount} ${vi.reports.canceledCount}` : ''
+          } · ${report.portions.trays} ${vi.reports.traysCount}, ${report.portions.individual} ${vi.reports.portionsCount}`}
+        />
+        <KpiCard
+          title="Đã thu"
+          value={formatCents(report.totalReceiptsCents)}
+          valueClass="text-success"
+          hint={`${
+            report.totalRefundsCents
               ? `${vi.reports.refunds} ${formatCents(report.totalRefundsCents)}`
-              : vi.reports.noRefunds}{' '}
-            · {vi.reports.includesDeposits}
-          </p>
-        </div>
-        <div className="px-4 py-3.5">
-          <p className="text-xs text-muted-foreground">
-            {vi.reports.outstanding} · {vi.reports.outstandingScope} {formatBusinessDate(date)}
-          </p>
-          <p
-            className={
-              report.outstandingCents
-                ? 'mt-1 text-2xl font-semibold tracking-tight text-warning tabular-nums'
-                : 'mt-1 text-2xl font-semibold tracking-tight tabular-nums'
-            }
-          >
-            {formatCents(report.outstandingCents)}
-          </p>
-          <p className="mt-0.5 text-xs text-muted-foreground">{vi.reports.outstandingListNote}</p>
-        </div>
-        <div className="px-4 py-3.5">
-          <p className="text-xs text-muted-foreground">Tiền tip · {formatBusinessDate(date)}</p>
-          <p
-            className={
-              report.totalTipsCents
-                ? 'mt-1 text-2xl font-semibold tracking-tight text-amber-700 tabular-nums'
-                : 'mt-1 text-2xl font-semibold tracking-tight tabular-nums'
-            }
-          >
-            {formatCents(report.totalTipsCents)}
-          </p>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            TM {formatCents(report.tipsByMethod.cash ?? 0)} · Zelle{' '}
-            {formatCents(report.tipsByMethod.zelle ?? 0)}
-          </p>
-        </div>
-        <div className="px-4 py-3.5">
-          <p className="text-xs text-muted-foreground">Tổng tiền thực nhận · {formatBusinessDate(date)}</p>
-          <p className="mt-1 text-2xl font-semibold tracking-tight text-primary tabular-nums">
-            {formatCents(report.totalFundsCents)}
-          </p>
-          <p className="mt-0.5 text-xs text-muted-foreground">tiền hàng đã thu + tip</p>
-        </div>
+              : vi.reports.noRefunds
+          } · gồm cọc ngày khác`}
+        />
+        <KpiCard
+          title="Còn phải thu"
+          value={formatCents(report.outstandingCents)}
+          valueClass={report.outstandingCents ? 'text-warning' : undefined}
+          hint="đơn ngày này — mọi ngày bên dưới"
+        />
+        <KpiCard
+          title="Tiền tip"
+          value={formatCents(report.totalTipsCents)}
+          valueClass={report.totalTipsCents ? 'text-amber-700' : undefined}
+          hint={`TM ${formatCents(report.tipsByMethod.cash ?? 0)} · Zelle ${formatCents(report.tipsByMethod.zelle ?? 0)}`}
+        />
+        <KpiCard
+          title="Tổng tiền thực nhận"
+          value={formatCents(report.totalFundsCents)}
+          valueClass="text-primary"
+          hint="tiền hàng đã thu + tip"
+        />
       </div>
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2 lg:items-start">
@@ -125,40 +121,46 @@ export default async function ReportsPage({
           <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
             {vi.reports.chartTitle}
           </h2>
-          <div className="flex h-44 items-end gap-2 px-4 pt-4 pb-2">
-            {trend.map((day) => (
-              <div key={day.date} className="flex min-w-0 flex-1 flex-col items-center gap-1.5">
-                <span className="text-[10px] font-medium text-muted-foreground tabular-nums">
-                  {day.cents ? formatCents(day.cents) : ''}
-                </span>
-                <div
-                  className="w-full max-w-10 rounded-sm bg-primary/85"
-                  style={{
-                    height: `${Math.max((Math.abs(day.cents) / trendMax) * 88, day.cents ? 5 : 2)}px`,
-                  }}
-                  role="img"
-                  aria-label={`${day.date}: ${formatCents(day.cents)}`}
-                />
-                <span className="text-[10px] text-muted-foreground">
-                  {shortDay(day.date)}
-                  <span className="ml-1 tabular-nums">{day.date.slice(8)}</span>
-                </span>
-              </div>
-            ))}
-          </div>
+          {trendEmpty ? (
+            <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+              Chưa có khoản thu nào trong 7 ngày qua.
+            </p>
+          ) : (
+            <div className="flex h-32 items-end gap-1.5 px-4 pt-2 pb-1.5 sm:gap-2">
+              {trend.map((day) => (
+                <div key={day.date} className="flex min-w-0 flex-1 flex-col items-center gap-1">
+                  <span className="whitespace-nowrap text-[10px] font-medium text-muted-foreground tabular-nums">
+                    {day.cents ? formatCents(day.cents) : ''}
+                  </span>
+                  <div
+                    className="w-full max-w-10 rounded-sm bg-primary/85"
+                    style={{
+                      height: `${Math.max((Math.abs(day.cents) / trendMax) * 72, day.cents ? 5 : 2)}px`,
+                    }}
+                    role="img"
+                    aria-label={`${day.date}: ${formatCents(day.cents)}`}
+                  />
+                  <span className="whitespace-nowrap text-[10px] text-muted-foreground">
+                    {shortDay(day.date)}
+                    <span className="ml-0.5 tabular-nums">{day.date.slice(8)}</span>
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
 
         <section className="min-w-0 rounded-lg border border-border bg-card">
           <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
-            {vi.reports.methodTitle} — {formatBusinessDate(date)}
+            {vi.reports.methodTitle}
           </h2>
-          <table className="w-full text-sm">
+          <table className="w-full text-xs sm:text-sm">
             <thead>
-              <tr className="border-b border-border text-xs text-muted-foreground">
+              <tr className="border-b border-border text-[11px] text-muted-foreground sm:text-xs">
                 <th className="px-2 py-2 text-left font-medium sm:px-4">{vi.reports.method}</th>
-                <th className="px-2 py-2 text-right font-medium sm:px-4">Tiền hàng</th>
-                <th className="px-2 py-2 text-right font-medium sm:px-4">Tip</th>
-                <th className="px-2 py-2 text-right font-medium sm:px-4">{vi.reports.refunded}</th>
+                <th className="px-1.5 py-2 text-right font-medium sm:px-4">Tiền hàng</th>
+                <th className="px-1.5 py-2 text-right font-medium sm:px-4">Tip</th>
+                <th className="px-1.5 py-2 text-right font-medium sm:px-4">{vi.reports.refunded}</th>
                 <th className="px-2 py-2 text-right font-medium sm:px-4">Tổng nhận</th>
               </tr>
             </thead>
@@ -182,17 +184,19 @@ export default async function ReportsPage({
                   const refunded = report.refundsByMethod[method] ?? 0;
                   return (
                     <tr key={method} className="border-b border-border/60 last:border-0">
-                      <td className="px-2 py-2 font-medium sm:px-4">{METHOD_LABELS[method]}</td>
-                      <td className="px-2 py-2 text-right tabular-nums sm:px-4">
+                      <td className="whitespace-nowrap px-2 py-2 font-medium sm:px-4">
+                        {METHOD_LABELS[method]}
+                      </td>
+                      <td className="whitespace-nowrap px-1.5 py-2 text-right tabular-nums sm:px-4">
                         {formatCents(cents)}
                       </td>
-                      <td className="px-2 py-2 text-right tabular-nums text-amber-700 sm:px-4">
+                      <td className="whitespace-nowrap px-1.5 py-2 text-right tabular-nums text-amber-700 sm:px-4">
                         {tips ? formatCents(tips) : '—'}
                       </td>
-                      <td className="px-2 py-2 text-right text-muted-foreground tabular-nums sm:px-4">
+                      <td className="whitespace-nowrap px-1.5 py-2 text-right text-muted-foreground tabular-nums sm:px-4">
                         {refunded ? `−${formatCents(refunded)}` : '—'}
                       </td>
-                      <td className="px-2 py-2 text-right font-medium tabular-nums sm:px-4">
+                      <td className="whitespace-nowrap px-2 py-2 text-right font-medium tabular-nums sm:px-4">
                         {formatCents(cents + tips - refunded)}
                       </td>
                     </tr>
@@ -203,9 +207,15 @@ export default async function ReportsPage({
         </section>
 
         <section className="min-w-0 rounded-lg border border-border bg-card">
-          <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
-            <h2 className="text-sm font-semibold">{vi.reports.outstandingTitle}</h2>
-            <Link href="/receivables" className="text-xs font-medium text-primary underline">
+          <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-2.5">
+            <h2 className="text-sm font-semibold">
+              Còn phải thu{' '}
+              <span className="text-xs font-normal text-muted-foreground">· mọi ngày</span>
+            </h2>
+            <Link
+              href="/receivables"
+              className="shrink-0 whitespace-nowrap text-xs font-medium text-primary underline"
+            >
               Chưa thu tiền →
             </Link>
           </div>
@@ -226,7 +236,7 @@ export default async function ReportsPage({
                         {formatPhone(order.customerSnapshot.phoneE164)}
                       </span>
                     </div>
-                    <span className="shrink-0 font-medium text-warning tabular-nums">
+                    <span className="shrink-0 whitespace-nowrap font-medium text-warning tabular-nums">
                       {formatCents(balanceCents)}
                     </span>
                   </Link>
@@ -240,7 +250,7 @@ export default async function ReportsPage({
 
         <section className="min-w-0 rounded-lg border border-border bg-card">
           <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
-            {vi.reports.eventsTitle} — {formatBusinessDate(date)}
+            {vi.reports.eventsTitle}
           </h2>
           {report.events.length ? (
             <ul className="max-h-80 divide-y divide-border/60 overflow-y-auto">
@@ -272,10 +282,10 @@ export default async function ReportsPage({
                   <span
                     className={
                       event.kind === 'refund' || event.kind === 'tip_reversal'
-                        ? 'shrink-0 font-medium text-warning tabular-nums'
+                        ? 'shrink-0 whitespace-nowrap font-medium text-warning tabular-nums'
                         : event.kind === 'tip'
-                          ? 'shrink-0 font-medium text-amber-700 tabular-nums'
-                          : 'shrink-0 font-medium tabular-nums'
+                          ? 'shrink-0 whitespace-nowrap font-medium text-amber-700 tabular-nums'
+                          : 'shrink-0 whitespace-nowrap font-medium tabular-nums'
                     }
                   >
                     {event.kind === 'refund' || event.kind === 'tip_reversal' ? '−' : ''}
