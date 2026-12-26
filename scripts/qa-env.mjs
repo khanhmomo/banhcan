@@ -43,7 +43,11 @@ await run('npx', ['tsx', '--tsconfig', 'tests/tsconfig.json', 'scripts/mobile-qa
 console.log('building…');
 await run('npx', ['next', 'build'], env);
 
-const server = spawn('npx', ['next', 'start', '-p', String(PORT)], { env, stdio: 'pipe', detached: true });
+const server = spawn('npx', ['next', 'start', '-p', String(PORT)], {
+  env,
+  stdio: 'pipe',
+  detached: true,
+});
 server.stdout.on('data', () => {});
 server.stderr.on('data', (d) => process.stderr.write(d));
 
@@ -51,7 +55,9 @@ for (let i = 0; i < 90; i += 1) {
   try {
     const res = await fetch(`http://localhost:${PORT}/sign-in`);
     if (res.ok) break;
-  } catch { /* retry */ }
+  } catch {
+    /* retry */
+  }
   await new Promise((r) => setTimeout(r, 1000));
 }
 console.log(`READY http://localhost:${PORT} passcode=qa-passcode`);
@@ -59,12 +65,20 @@ console.log(`REPLSET ${replset.getUri()}`);
 const { writeFileSync } = await import('node:fs');
 writeFileSync('.qa-replset-uri', replset.getUri());
 process.on('SIGTERM', async () => {
-  try { process.kill(-server.pid, 'SIGTERM'); } catch { server.kill(); }
+  try {
+    process.kill(-server.pid, 'SIGTERM');
+  } catch {
+    server.kill();
+  }
   await replset.stop();
   process.exit(0);
 });
 process.on('SIGINT', async () => {
-  try { process.kill(-server.pid, 'SIGTERM'); } catch { server.kill(); }
+  try {
+    process.kill(-server.pid, 'SIGTERM');
+  } catch {
+    server.kill();
+  }
   await replset.stop();
   process.exit(0);
 });

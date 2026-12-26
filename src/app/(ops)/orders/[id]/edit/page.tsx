@@ -27,7 +27,10 @@ export default async function EditOrderPage({ params }: { params: Promise<{ id: 
   if (order.state !== 'open') redirect(`/orders/${id}`);
   const [products, customer] = await Promise.all([
     listActiveProducts(),
-    getCustomer(order.customerId.toString()),
+    getCustomer(order.customerId.toString()).catch((error: unknown) => {
+      if (error instanceof ServiceError && error.code === 'not_found') return null;
+      throw error;
+    }),
   ]);
 
   return (
@@ -39,7 +42,21 @@ export default async function EditOrderPage({ params }: { params: Promise<{ id: 
         businessDate={order.businessDate}
         initialCustomers={[]}
         order={orderDto(order)}
-        initialCustomer={customerDto(customer)}
+        initialCustomer={
+          customer
+            ? customerDto(customer)
+            : // The customer record may be permanently deleted — the order's
+              // embedded snapshot still carries enough to identify them.
+              {
+                id: order.customerId.toString(),
+                displayName: order.customerSnapshot.displayName,
+                phoneE164: order.customerSnapshot.phoneE164,
+                savedAddresses: [],
+                version: 0,
+                createdAt: order.createdAt.toISOString(),
+                updatedAt: order.updatedAt.toISOString(),
+              }
+        }
       />
     </div>
   );

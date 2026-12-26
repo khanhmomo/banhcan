@@ -81,7 +81,9 @@ prep.stderr.on('data', (d) => (prepOut += d));
 await new Promise((resolve) => prep.on('exit', resolve));
 console.log(prepOut.trim().split('\n').slice(-3).join('\n'));
 
-console.log('building (production mode — dev mode is unavailable while a dev\n// server is running, and production rendering is what ships)…');
+console.log(
+  'building (production mode — dev mode is unavailable while a dev\n// server is running, and production rendering is what ships)…',
+);
 await run('npx', ['next', 'build'], env);
 console.log('starting server…');
 const server = spawn('npx', ['next', 'start', '-p', String(PORT)], { env, stdio: 'pipe' });
@@ -209,14 +211,19 @@ try {
             if (style.visibility !== 'hidden' && style.display !== 'none') {
               count += 1;
               if (sample.length < 2) {
-                sample.push(`${el.tagName.toLowerCase()}.${(el.className || '').toString().slice(0, 40)}`);
+                sample.push(
+                  `${el.tagName.toLowerCase()}.${(el.className || '').toString().slice(0, 40)}`,
+                );
               }
             }
           }
         });
         return { count, sample };
       });
-      result.offenders = [...result.offenders, ...scrolled.sample.map((s) => `scrolled:${s}`)].slice(0, 4);
+      result.offenders = [
+        ...result.offenders,
+        ...scrolled.sample.map((s) => `scrolled:${s}`),
+      ].slice(0, 4);
       result.scrolledCount = scrolled.count;
       const overflowPx = Math.max(result.docOverflow, result.bodyOverflow);
       check(

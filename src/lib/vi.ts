@@ -405,6 +405,13 @@ export const vi = {
     portionsCount: 'phần',
     noOrders: 'Khách này chưa có đơn hàng nào.',
     editCustomer: 'Sửa khách hàng',
+    deleteCustomer: 'Xóa khách hàng',
+    deleteTitle: 'Xóa khách hàng này?',
+    deleteBody: (orderCount: number) =>
+      orderCount > 0
+        ? `Khách hàng sẽ chuyển vào thùng rác và có thể khôi phục. ${orderCount} đơn hàng của khách không bị ảnh hưởng — bếp, giao hàng và thanh toán tiếp tục bình thường. Không thể tạo đơn mới cho khách đã xóa.`
+        : 'Khách hàng sẽ chuyển vào thùng rác và có thể khôi phục. Không thể tạo đơn mới cho khách đã xóa.',
+    confirmDelete: 'Xóa khách hàng',
     locationsLink: 'Sổ địa chỉ',
     noSavedAddress: 'Chưa có địa chỉ',
     nameLabel: 'Tên khách hàng',
@@ -465,6 +472,11 @@ export const vi = {
     title: 'Quản lý dữ liệu',
     subtitle: 'Thùng rác và sao lưu dữ liệu.',
     trashTitle: 'Thùng rác',
+    customerTrashTitle: 'Khách hàng đã xóa',
+    customerTrashEmpty: 'Không có khách hàng nào trong thùng rác.',
+    permanentDeleteCustomerTitle: 'Xóa vĩnh viễn khách hàng?',
+    permanentDeleteCustomerBody:
+      'Khách hàng sẽ bị xóa hoàn toàn và không thể khôi phục. Đơn hàng và thanh toán đã ghi nhận không bị ảnh hưởng. Hành động này không thể hoàn tác.',
     tripTrashTitle: 'Chuyến giao đã xóa',
     tripTrashEmpty: 'Không có chuyến giao nào trong thùng rác.',
     permanentDeleteTripTitle: 'Xóa vĩnh viễn chuyến giao?',

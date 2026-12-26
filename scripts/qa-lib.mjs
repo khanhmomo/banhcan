@@ -33,7 +33,13 @@ export async function signIn(browser, passcode = 'qa-passcode') {
 export async function harvestOrdersFromDb(replsetUri) {
   const client = new MongoClient(replsetUri);
   await client.connect();
-  const ids = await client.db('banhcan_qaenv').collection('orders').find({ state: { $ne: 'canceled' } }).project({ _id: 1 }).limit(12).toArray();
+  const ids = await client
+    .db('banhcan_qaenv')
+    .collection('orders')
+    .find({ state: { $ne: 'canceled' } })
+    .project({ _id: 1 })
+    .limit(12)
+    .toArray();
   await client.close();
   return ids.map((d) => `/orders/${d._id.toHexString()}`);
 }
@@ -42,9 +48,15 @@ export async function harvestOrders(bp) {
   for (let attempt = 0; attempt < 8; attempt += 1) {
     await bp.goto(`${BASE}/orders?date=2026-12-25`, { waitUntil: 'networkidle' });
     await bp.waitForTimeout(1000);
-    const links = await bp.locator('a[href*="/orders/"]').evaluateAll((els) =>
-      [...new Set(els.map((e) => e.getAttribute('href')).filter((h) => /\/orders\/[a-f0-9]{24}$/.test(h ?? '')))],
-    );
+    const links = await bp
+      .locator('a[href*="/orders/"]')
+      .evaluateAll((els) => [
+        ...new Set(
+          els
+            .map((e) => e.getAttribute('href'))
+            .filter((h) => /\/orders\/[a-f0-9]{24}$/.test(h ?? '')),
+        ),
+      ]);
     if (links.length) return links;
     await bp.waitForTimeout(800);
   }

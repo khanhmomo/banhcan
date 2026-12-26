@@ -22,6 +22,7 @@ export default async function EditCustomerPage({ params }: { params: Promise<{ i
     if (error instanceof ServiceError && error.code === 'not_found') notFound();
     throw error;
   }
+  if (customer.deletedAt) notFound();
   return (
     <div>
       <PageHeader title={`${vi.customers.editCustomer} — ${customer.displayName}`} />

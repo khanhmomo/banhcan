@@ -91,12 +91,13 @@ export async function listCustomers(query = '', limit = 50) {
   const digits = query.replace(/\D/g, '');
   const filter: Filter<CustomerDocument> = query.trim()
     ? {
+        deletedAt: { $exists: false },
         $or: [
           { searchNormalized: { $regex: escapeRegExp(normalized), $options: 'i' } },
           ...(digits ? [{ phoneE164: { $regex: escapeRegExp(digits) } }] : []),
         ],
       }
-    : {};
+    : { deletedAt: { $exists: false } };
   return (await customers())
     .find(filter)
     .sort({ displayName: 1 })
@@ -113,6 +114,86 @@ export async function getCustomer(customerIdInput: unknown) {
 
 export async function requireCustomer(customerId: ObjectId) {
   const customer = await (await customers()).findOne({ _id: customerId });
-  if (!customer) throw new ServiceError('Customer not found', 'not_found');
+  if (!customer || customer.deletedAt) throw new ServiceError('Customer not found', 'not_found');
   return customer;
+}
+
+/**
+ * Recoverably soft-delete a customer. The customer disappears from search,
+ * the customer list, and order creation — but their orders are unaffected:
+ * every order carries a customer snapshot, so kitchen, delivery, payment and
+ * reporting flows continue untouched. Idempotent. Restore from the trash.
+ */
+export async function deleteCustomer(actor: Session, customerIdInput: unknown) {
+  const customerId = objectIdSchema.parse(customerIdInput);
+  const customer = await (await customers()).findOne({ _id: new ObjectId(customerId) });
+  if (!customer) throw notFound('Customer not found');
+  if (customer.deletedAt) return { deleted: false }; // idempotent no-op
+  const now = new Date();
+  await (
+    await customers()
+  ).updateOne(
+    { _id: customer._id, deletedAt: { $exists: false } },
+    { $set: { deletedAt: now, deletedBy: actor.device, updatedAt: now }, $inc: { version: 1 } },
+  );
+  await writeAudit(await getDb(), actor, {
+    action: 'customer.delete',
+    entityType: 'customer',
+    entityId: customerId,
+    changedFields: ['deletedAt'],
+  });
+  return { deleted: true };
+}
+
+/** Restore a soft-deleted customer. Idempotent. */
+export async function restoreCustomer(actor: Session, customerIdInput: unknown) {
+  const customerId = objectIdSchema.parse(customerIdInput);
+  const customer = await (await customers()).findOne({ _id: new ObjectId(customerId) });
+  if (!customer) throw notFound('Customer not found');
+  if (!customer.deletedAt) return { restored: false }; // idempotent no-op
+  const now = new Date();
+  await (
+    await customers()
+  ).updateOne(
+    { _id: customer._id, deletedAt: { $exists: true } },
+    { $unset: { deletedAt: '', deletedBy: '' }, $set: { updatedAt: now }, $inc: { version: 1 } },
+  );
+  await writeAudit(await getDb(), actor, {
+    action: 'customer.restore',
+    entityType: 'customer',
+    entityId: customerId,
+    changedFields: ['deletedAt'],
+  });
+  return { restored: true };
+}
+
+/**
+ * Permanently destroy a soft-deleted customer. Only customers already in the
+ * trash can be permanently deleted. Orders keep their embedded customer
+ * snapshots, so order history, payments and reporting are unaffected.
+ */
+export async function permanentDeleteCustomer(actor: Session, customerIdInput: unknown) {
+  const customerId = objectIdSchema.parse(customerIdInput);
+  const customer = await (await customers()).findOne({ _id: new ObjectId(customerId) });
+  if (!customer) throw notFound('Customer not found');
+  if (!customer.deletedAt) {
+    throw conflict('Only customers already in the trash can be permanently deleted');
+  }
+  await (await customers()).deleteOne({ _id: customer._id });
+  await writeAudit(await getDb(), actor, {
+    action: 'customer.permanentDelete',
+    entityType: 'customer',
+    entityId: customerId,
+    changedFields: [],
+  });
+  return { deleted: true };
+}
+
+/** Trash contents: soft-deleted customers, most recently deleted first. */
+export async function listDeletedCustomers(limit = 100) {
+  return (await customers())
+    .find({ deletedAt: { $exists: true } })
+    .sort({ deletedAt: -1 })
+    .limit(Math.min(limit, 500))
+    .toArray();
 }

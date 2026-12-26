@@ -8,8 +8,10 @@ import { formatBusinessDate, formatDateTime } from '@/lib/labels';
 import { vi } from '@/lib/vi';
 import {
   exportBackupAction,
+  permanentDeleteCustomerAction,
   permanentDeleteOrdersAction,
   permanentDeleteTripsAction,
+  restoreCustomerAction,
   restoreOrdersAction,
   restoreTripsAction,
 } from '@/server/actions/operations';
@@ -22,6 +24,13 @@ export type TrashRow = {
   businessDate: string;
   totalCents: number;
   netPaidCents: number;
+  deletedAt: string;
+};
+
+export type CustomerTrashRow = {
+  customerId: string;
+  displayName: string;
+  phone: string;
   deletedAt: string;
 };
 
@@ -392,6 +401,144 @@ function TripTrashSection({ rows }: { rows: TripTrashRow[] }) {
   );
 }
 
+function CustomerTrashSection({ rows }: { rows: CustomerTrashRow[] }) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [confirmText, setConfirmText] = useState('');
+
+  const phrase = vi.dataManagement.permanentDeletePhrase;
+
+  function restore(customerId: string) {
+    setError('');
+    setNotice('');
+    startTransition(async () => {
+      const result = await restoreCustomerAction(customerId);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setNotice(vi.dataManagement.restored);
+      router.refresh();
+    });
+  }
+
+  function permanentDelete(customerId: string) {
+    setError('');
+    startTransition(async () => {
+      const result = await permanentDeleteCustomerAction(customerId);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setConfirmingId(null);
+      setConfirmText('');
+      setNotice(vi.dataManagement.permanentDeleted);
+      router.refresh();
+    });
+  }
+
+  return (
+    <section className="rounded-lg border border-border bg-card">
+      <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
+        {vi.dataManagement.customerTrashTitle}
+      </h2>
+      {rows.length === 0 ? (
+        <p className="px-4 py-6 text-sm text-muted-foreground">
+          {vi.dataManagement.customerTrashEmpty}
+        </p>
+      ) : (
+        <ul className="divide-y divide-border/60">
+          {rows.map((row) => (
+            <li key={row.customerId} className="px-4 py-2.5">
+              <div className="flex items-center gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-foreground">
+                    {row.displayName}
+                    <span className="ml-2 text-xs font-normal text-muted-foreground tabular-nums">
+                      {row.phone}
+                    </span>
+                  </p>
+                  <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
+                    {vi.dataManagement.trashColumns.deletedAt} {formatDateTime(row.deletedAt)}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={pending}
+                  onClick={() => restore(row.customerId)}
+                  className="shrink-0"
+                >
+                  {vi.dataManagement.restore}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  disabled={pending}
+                  onClick={() => {
+                    setConfirmingId(confirmingId === row.customerId ? null : row.customerId);
+                    setConfirmText('');
+                  }}
+                  className="shrink-0"
+                >
+                  {vi.dataManagement.permanentDelete}
+                </Button>
+              </div>
+              {confirmingId === row.customerId ? (
+                <div className="mt-2 grid grid-cols-[minmax(0,1fr)] gap-2 rounded-md border border-destructive/25 bg-destructive/5 p-3">
+                  <p className="text-sm font-medium text-foreground">
+                    {vi.dataManagement.permanentDeleteCustomerTitle}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {vi.dataManagement.permanentDeleteCustomerBody}
+                  </p>
+                  <label className="grid grid-cols-[minmax(0,1fr)] max-w-xs gap-1 text-xs font-medium text-muted-foreground">
+                    {vi.dataManagement.permanentDeleteTypeHint(phrase)}
+                    <input
+                      value={confirmText}
+                      onChange={(event) => setConfirmText(event.target.value)}
+                      aria-label={vi.dataManagement.permanentDeletePhrase}
+                      className="h-9 rounded-md border border-input bg-card px-2.5 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25"
+                      autoComplete="off"
+                    />
+                  </label>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="destructive"
+                      disabled={pending || confirmText.trim().toUpperCase() !== phrase}
+                      onClick={() => permanentDelete(row.customerId)}
+                    >
+                      {vi.dataManagement.permanentDelete}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={pending}
+                      onClick={() => setConfirmingId(null)}
+                    >
+                      {vi.common.cancel}
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+      {error ? <p className="px-4 pb-3 text-xs text-destructive">{error}</p> : null}
+      {notice ? <p className="px-4 pb-3 text-xs text-success">{notice}</p> : null}
+    </section>
+  );
+}
+
 function BackupSection() {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState('');
@@ -436,14 +583,17 @@ function BackupSection() {
 export function DataManagement({
   trashRows,
   tripTrashRows,
+  customerTrashRows,
 }: {
   trashRows: TrashRow[];
   tripTrashRows: TripTrashRow[];
+  customerTrashRows: CustomerTrashRow[];
 }) {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] max-w-2xl gap-4">
       <TrashSection rows={trashRows} />
       <TripTrashSection rows={tripTrashRows} />
+      <CustomerTrashSection rows={customerTrashRows} />
       <BackupSection />
     </div>
   );

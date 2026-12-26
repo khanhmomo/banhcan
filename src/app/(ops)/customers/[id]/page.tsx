@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Pencil } from 'lucide-react';
 
+import { DeleteCustomerPanel } from '@/components/operations/forms/delete-customer-panel';
 import { PageHeader } from '@/components/operations/page-header';
 import { Button } from '@/components/ui/button';
 import { formatCents } from '@/lib/money';
@@ -29,6 +30,7 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
     if (error instanceof ServiceError && error.code === 'not_found') notFound();
     throw error;
   }
+  if (customer.deletedAt) notFound();
   const orders = await listCustomerOrders(id);
 
   return (
@@ -122,6 +124,9 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
             <p className="px-4 py-4 text-sm text-muted-foreground">{vi.customers.noOrders}</p>
           )}
         </section>
+      </div>
+      <div className="mt-4">
+        <DeleteCustomerPanel customerId={id} orderCount={orders.length} />
       </div>
     </div>
   );

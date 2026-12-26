@@ -20,6 +20,8 @@ export type CustomerDocument = {
   version: number;
   createdAt: Date;
   updatedAt: Date;
+  deletedAt?: Date;
+  deletedBy?: string;
 };
 
 export type ProductSku = 'TRAY' | 'INDIVIDUAL';

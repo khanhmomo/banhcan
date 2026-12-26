@@ -5,7 +5,13 @@ import { ZodError } from 'zod';
 
 import { translateError } from '@/lib/error-vi';
 import { requireSession } from '@/server/session';
-import { createCustomer, updateCustomer } from '@/server/services/customers';
+import {
+  createCustomer,
+  deleteCustomer,
+  permanentDeleteCustomer,
+  restoreCustomer,
+  updateCustomer,
+} from '@/server/services/customers';
 import { ServiceError } from '@/server/services/errors';
 import { setKitchenUnitState } from '@/server/services/kitchen';
 import {
@@ -85,6 +91,39 @@ export async function updateCustomerAction(
   try {
     const actor = await requireSession();
     await updateCustomer(actor, customerId, input);
+    refresh();
+    return { ok: true, id: customerId };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function deleteCustomerAction(customerId: string): Promise<ActionResult> {
+  try {
+    const actor = await requireSession();
+    await deleteCustomer(actor, customerId);
+    refresh();
+    return { ok: true, id: customerId };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function restoreCustomerAction(customerId: string): Promise<ActionResult> {
+  try {
+    const actor = await requireSession();
+    await restoreCustomer(actor, customerId);
+    refresh();
+    return { ok: true, id: customerId };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function permanentDeleteCustomerAction(customerId: string): Promise<ActionResult> {
+  try {
+    const actor = await requireSession();
+    await permanentDeleteCustomer(actor, customerId);
     refresh();
     return { ok: true, id: customerId };
   } catch (error) {

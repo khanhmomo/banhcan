@@ -522,116 +522,119 @@ export function ActiveTrip({ trip }: { trip: ActiveTripData }) {
                   {vi.trips.nextStops} ({upcoming.length})
                 </h3>
                 <ChevronDown
-                  className={cn('size-4 text-muted-foreground transition-transform', upcomingOpen ? 'rotate-180' : '')}
+                  className={cn(
+                    'size-4 text-muted-foreground transition-transform',
+                    upcomingOpen ? 'rotate-180' : '',
+                  )}
                   aria-hidden
                 />
               </button>
               {upcomingOpen ? (
-              <>
-              <div className="flex flex-wrap items-center justify-end gap-2 border-b border-border px-4 py-2.5">
-                <div className="flex shrink-0 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setReordering(!reordering)}
-                    className={cn(
-                      'rounded-md border px-2 py-1 text-xs font-medium',
-                      reordering
-                        ? 'border-primary text-primary'
-                        : 'border-border text-muted-foreground',
-                    )}
-                  >
-                    {vi.trips.reorderStops}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={pending}
-                    onClick={() =>
-                      run(() =>
-                        reoptimizeTripAction({
-                          tripId: trip.tripId,
-                          expectedVersion: trip.version,
-                        }),
-                      )
-                    }
-                    className="rounded-md border border-border px-2 py-1 text-xs font-medium text-muted-foreground disabled:opacity-50"
-                  >
-                    {vi.trips.reoptimize}
-                  </button>
-                </div>
-              </div>
-              <ul>
-                {upcoming.map((stop, index) => (
-                  <li
-                    key={stop.stopId}
-                    className="flex items-center gap-3 border-b border-border/60 px-4 py-2.5 last:border-0"
-                  >
-                    <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold text-foreground">
-                      {resolvable.indexOf(stop) + 1}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-baseline gap-2">
-                        <span className="truncate text-sm font-medium text-foreground">
-                          {stop.customerName}
-                        </span>
-                        {stop.status === 'skipped' ? (
-                          <span className="rounded-full bg-warning/20 px-1.5 py-0.5 text-[10px] font-semibold text-warning-foreground">
-                            {vi.trips.skipped}
-                          </span>
-                        ) : null}
-                      </div>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {displayLocationText({
-                          text: stop.addressText,
-                          formattedAddress: stop.formattedAddress,
-                          googleMapsUrl: stop.googleMapsUrl,
-                        })}
-                        {stop.exceptionReason ? ` — ${stop.exceptionReason}` : ''}
-                      </p>
-                    </div>
-                    {stop.status === 'skipped' ? (
+                <>
+                  <div className="flex flex-wrap items-center justify-end gap-2 border-b border-border px-4 py-2.5">
+                    <div className="flex shrink-0 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setReordering(!reordering)}
+                        className={cn(
+                          'rounded-md border px-2 py-1 text-xs font-medium',
+                          reordering
+                            ? 'border-primary text-primary'
+                            : 'border-border text-muted-foreground',
+                        )}
+                      >
+                        {vi.trips.reorderStops}
+                      </button>
                       <button
                         type="button"
                         disabled={pending}
                         onClick={() =>
                           run(() =>
-                            resumeStopAction({
+                            reoptimizeTripAction({
                               tripId: trip.tripId,
-                              stopId: stop.stopId,
                               expectedVersion: trip.version,
                             }),
                           )
                         }
-                        className="shrink-0 rounded-md border border-border px-2 py-1 text-xs font-medium text-foreground disabled:opacity-50"
+                        className="rounded-md border border-border px-2 py-1 text-xs font-medium text-muted-foreground disabled:opacity-50"
                       >
-                        {vi.trips.resume}
+                        {vi.trips.reoptimize}
                       </button>
-                    ) : null}
-                    {reordering && stop.status === 'pending' ? (
-                      <span className="flex shrink-0 gap-1">
-                        <button
-                          type="button"
-                          aria-label={vi.trips.moveUp}
-                          disabled={pending || index === 0}
-                          onClick={() => moveStop(stop, -1)}
-                          className="rounded-md border border-border p-1 text-muted-foreground disabled:opacity-30"
-                        >
-                          <ArrowUp className="size-4" aria-hidden />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={vi.trips.moveDown}
-                          disabled={pending || index === upcoming.length - 1}
-                          onClick={() => moveStop(stop, 1)}
-                          className="rounded-md border border-border p-1 text-muted-foreground disabled:opacity-30"
-                        >
-                          <ArrowDown className="size-4" aria-hidden />
-                        </button>
-                      </span>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-              </>
+                    </div>
+                  </div>
+                  <ul>
+                    {upcoming.map((stop, index) => (
+                      <li
+                        key={stop.stopId}
+                        className="flex items-center gap-3 border-b border-border/60 px-4 py-2.5 last:border-0"
+                      >
+                        <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold text-foreground">
+                          {resolvable.indexOf(stop) + 1}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-baseline gap-2">
+                            <span className="truncate text-sm font-medium text-foreground">
+                              {stop.customerName}
+                            </span>
+                            {stop.status === 'skipped' ? (
+                              <span className="rounded-full bg-warning/20 px-1.5 py-0.5 text-[10px] font-semibold text-warning-foreground">
+                                {vi.trips.skipped}
+                              </span>
+                            ) : null}
+                          </div>
+                          <p className="truncate text-xs text-muted-foreground">
+                            {displayLocationText({
+                              text: stop.addressText,
+                              formattedAddress: stop.formattedAddress,
+                              googleMapsUrl: stop.googleMapsUrl,
+                            })}
+                            {stop.exceptionReason ? ` — ${stop.exceptionReason}` : ''}
+                          </p>
+                        </div>
+                        {stop.status === 'skipped' ? (
+                          <button
+                            type="button"
+                            disabled={pending}
+                            onClick={() =>
+                              run(() =>
+                                resumeStopAction({
+                                  tripId: trip.tripId,
+                                  stopId: stop.stopId,
+                                  expectedVersion: trip.version,
+                                }),
+                              )
+                            }
+                            className="shrink-0 rounded-md border border-border px-2 py-1 text-xs font-medium text-foreground disabled:opacity-50"
+                          >
+                            {vi.trips.resume}
+                          </button>
+                        ) : null}
+                        {reordering && stop.status === 'pending' ? (
+                          <span className="flex shrink-0 gap-1">
+                            <button
+                              type="button"
+                              aria-label={vi.trips.moveUp}
+                              disabled={pending || index === 0}
+                              onClick={() => moveStop(stop, -1)}
+                              className="rounded-md border border-border p-1 text-muted-foreground disabled:opacity-30"
+                            >
+                              <ArrowUp className="size-4" aria-hidden />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={vi.trips.moveDown}
+                              disabled={pending || index === upcoming.length - 1}
+                              onClick={() => moveStop(stop, 1)}
+                              className="rounded-md border border-border p-1 text-muted-foreground disabled:opacity-30"
+                            >
+                              <ArrowDown className="size-4" aria-hidden />
+                            </button>
+                          </span>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                </>
               ) : null}
             </section>
           ) : null}

@@ -22,7 +22,8 @@ const scanScript = () => {
         offenders.push({
           tag: node.tagName.toLowerCase(),
           cls: (node.className?.toString?.() ?? '').slice(0, 80),
-          left: Math.round(r.left), right: Math.round(r.right),
+          left: Math.round(r.left),
+          right: Math.round(r.right),
           over: Math.round(Math.max(r.right - vw, -r.left)),
           text: (node.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 50),
         });
@@ -43,9 +44,17 @@ const replset = readFileSync('.qa-replset-uri', 'utf8').trim();
 const orderLinksDb = await harvestOrdersFromDb(replset);
 const orderHref = orderLinksDb[0];
 await bp.goto(`${BASE}/customers`, { waitUntil: 'networkidle' });
-const customerHref = await bp.locator('a[href^="/customers/"]:not([href="/customers/new"])').first().getAttribute('href');
+const customerHref = await bp
+  .locator('a[href^="/customers/"]:not([href="/customers/new"])')
+  .first()
+  .getAttribute('href');
 await bp.goto(`${BASE}/locations`, { waitUntil: 'networkidle' });
-const locationHref = await bp.locator('a[href*="/locations/"]').evaluateAll((els) => els.map((e) => e.getAttribute('href')).find((h) => /\/locations\/[a-f0-9]{24}$/.test(h ?? ''))).catch(() => null);
+const locationHref = await bp
+  .locator('a[href*="/locations/"]')
+  .evaluateAll((els) =>
+    els.map((e) => e.getAttribute('href')).find((h) => /\/locations\/[a-f0-9]{24}$/.test(h ?? '')),
+  )
+  .catch(() => null);
 console.log('ids:', orderHref, customerHref, locationHref);
 await boot.close();
 
@@ -64,7 +73,12 @@ const STATES = [
 const results = {};
 for (const vpName of ['320x568', '401x790']) {
   const [w, h] = vpName.split('x').map(Number);
-  const context = await browser.newContext({ viewport: { width: w, height: h }, storageState, isMobile: true, hasTouch: true });
+  const context = await browser.newContext({
+    viewport: { width: w, height: h },
+    storageState,
+    isMobile: true,
+    hasTouch: true,
+  });
   for (const st of STATES) {
     const page = await context.newPage();
     try {
@@ -98,14 +112,19 @@ for (const vpName of ['320x568', '401x790']) {
 }
 writeFileSync(`${OUT}/scan-states.json`, JSON.stringify(results, null, 1));
 for (const [key, r] of Object.entries(results)) {
-  if (r.error) { console.log(`${key}: ERROR ${r.error}`); continue; }
+  if (r.error) {
+    console.log(`${key}: ERROR ${r.error}`);
+    continue;
+  }
   console.log(`${key}: offenders=${r.totalOffenders}`);
   const seen = new Set();
   for (const o of r.offenders ?? []) {
     const sig = o.tag + o.cls.slice(0, 40);
     if (seen.has(sig)) continue;
     seen.add(sig);
-    console.log(`   +${o.over}px <${o.tag}> [${o.left}..${o.right}] ${o.cls.slice(0, 55)}"${o.text.slice(0, 30)}"`);
+    console.log(
+      `   +${o.over}px <${o.tag}> [${o.left}..${o.right}] ${o.cls.slice(0, 55)}"${o.text.slice(0, 30)}"`,
+    );
   }
 }
 await browser.close();

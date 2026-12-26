@@ -130,7 +130,9 @@ for (const [key, r] of Object.entries(allResults)) {
   const n = (r.totalOffenders ?? 0) + (r.scrolledOffenders ?? 0);
   worst = Math.max(worst, n);
   const mainScroll = r.mainScrollW - r.mainClientW;
-  console.log(`${key}: offenders=${n} mainScrollX=+${mainScroll}px docScrollW=${r.docScrollW} vw=${r.vw}`);
+  console.log(
+    `${key}: offenders=${n} mainScrollX=+${mainScroll}px docScrollW=${r.docScrollW} vw=${r.vw}`,
+  );
 }
 console.log(`\nresults written to ${OUT}/scan-results.json`);
 await browser.close();

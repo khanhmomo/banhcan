@@ -2,15 +2,29 @@
 import { launchBrowser, signIn, harvestOrdersFromDb, BASE } from './qa-lib.mjs';
 const browser = await launchBrowser();
 const { boot, storageState } = await signIn(browser);
-const orderLinks = await harvestOrdersFromDb((process.env.QA_REPLSET ?? (await import('node:fs')).readFileSync('.qa-replset-uri', 'utf8').trim()));
+const orderLinks = await harvestOrdersFromDb(
+  process.env.QA_REPLSET ??
+    (await import('node:fs')).readFileSync('.qa-replset-uri', 'utf8').trim(),
+);
 await boot.close();
 console.log('testing', orderLinks.length, 'orders');
-if (!orderLinks.length) { console.log('HARVEST FAILED'); process.exit(1); }
+if (!orderLinks.length) {
+  console.log('HARVEST FAILED');
+  process.exit(1);
+}
 
 let fails = 0;
-const ctx = await browser.newContext({ viewport: { width: 320, height: 568 }, storageState, isMobile: true, hasTouch: true });
+const ctx = await browser.newContext({
+  viewport: { width: 320, height: 568 },
+  storageState,
+  isMobile: true,
+  hasTouch: true,
+});
 const page = await ctx.newPage();
-for (const vp of [[320, 568], [401, 790]]) {
+for (const vp of [
+  [320, 568],
+  [401, 790],
+]) {
   await page.setViewportSize({ width: vp[0], height: vp[1] });
   for (const href of orderLinks) {
     for (let rep = 0; rep < 2; rep += 1) {
@@ -33,16 +47,29 @@ for (const vp of [[320, 568], [401, 790]]) {
             wide += 1;
             let wideChild = false;
             for (const c of el.children) {
-              if (c.getBoundingClientRect().width > vw + 1) { wideChild = true; break; }
+              if (c.getBoundingClientRect().width > vw + 1) {
+                wideChild = true;
+                break;
+              }
             }
-            if (!wideChild) leaves.push(`${el.tagName.toLowerCase()}[w=${Math.round(r.width)}].${(el.className?.toString() ?? '').split(' ').slice(0, 4).join('.')} "${(el.textContent ?? '').trim().slice(0, 45)}"`);
+            if (!wideChild)
+              leaves.push(
+                `${el.tagName.toLowerCase()}[w=${Math.round(r.width)}].${(el.className?.toString() ?? '').split(' ').slice(0, 4).join('.')} "${(el.textContent ?? '').trim().slice(0, 45)}"`,
+              );
           }
         });
-        return { wide, mainScroll: main.scrollWidth, mainLeft: main.scrollLeft, leaves: leaves.slice(0, 5) };
+        return {
+          wide,
+          mainScroll: main.scrollWidth,
+          mainLeft: main.scrollLeft,
+          leaves: leaves.slice(0, 5),
+        };
       });
       if (res.wide > 0 || res.mainScroll > vp[0] + 1) {
         fails += 1;
-        console.log(`FAIL ${href.slice(-6)} @${vp[0]} rep${rep}: wide=${res.wide} mainScroll=${res.mainScroll} left=${res.mainLeft}`);
+        console.log(
+          `FAIL ${href.slice(-6)} @${vp[0]} rep${rep}: wide=${res.wide} mainScroll=${res.mainScroll} left=${res.mainLeft}`,
+        );
         for (const l of res.leaves) console.log('   leaf:', l);
       }
     }
