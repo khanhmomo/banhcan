@@ -1,16 +1,19 @@
 import 'server-only';
 
-import Ably from 'ably';
+import { getDb } from '@/server/db/mongo';
 
 /**
- * Server-side realtime publisher. Events are intentionally minimal — a topic
- * plus optional entity identifiers — and never carry customer or financial
- * payloads. Clients use them strictly as revalidation signals; the database
- * remains the authoritative source of truth.
+ * Data-revision tracking for lightweight smart polling.
  *
- * Publishing is fire-and-forget by design: a realtime outage must never fail
- * or delay an operational mutation. When ABLY_API_KEY is not configured the
- * publisher silently no-ops and clients fall back to foreground resync.
+ * A single small document in the `sync` collection holds a monotonically
+ * increasing counter per topic. Mutations increment their topics after
+ * success; devices poll the counters and revalidate only when a topic
+ * relevant to the current page moved. MongoDB is the store, so revisions are
+ * consistent across independent Vercel Function instances — no in-memory
+ * state, no external service.
+ *
+ * Cost: one tiny document, one `$inc` per mutation, one indexed read per
+ * device per polling cycle — negligible at this scale.
  */
 
 export type OpsTopic =
@@ -22,35 +25,50 @@ export type OpsTopic =
   | 'settings'
   | 'locations';
 
-export const OPS_CHANNEL = 'ops';
+export const OPS_TOPICS: OpsTopic[] = [
+  'orders',
+  'customers',
+  'kitchen',
+  'trips',
+  'payments',
+  'settings',
+  'locations',
+];
 
-let rest: InstanceType<typeof Ably.Rest> | null | undefined;
+const SYNC_DOC_ID = 'revisions';
 
-function client() {
-  if (rest !== undefined) return rest;
-  const key = process.env.ABLY_API_KEY;
-  rest = key ? new Ably.Rest({ key, queryTime: false }) : null;
-  return rest;
-}
-
-export function realtimeConfigured() {
-  return Boolean(process.env.ABLY_API_KEY);
-}
-
-export async function publishOpsEvent(
-  topic: OpsTopic,
-  detail: { businessDate?: string; entityId?: string } = {},
-) {
-  const instance = client();
-  if (!instance) return;
+export async function bumpRevisions(topics: OpsTopic[]) {
+  if (!topics.length) return;
   try {
-    await instance.channels.get(OPS_CHANNEL).publish('ops', {
-      topic,
-      ...detail,
-      at: Date.now(),
-    });
+    const inc: Record<string, number> = {};
+    for (const topic of new Set(topics)) inc[`topics.${topic}`] = 1;
+    await (await getDb())
+      .collection('sync')
+      .updateOne(
+        { _id: SYNC_DOC_ID as never },
+        { $inc: inc, $set: { updatedAt: new Date() } },
+        { upsert: true },
+      );
   } catch (error) {
-    // Realtime delivery is best-effort — never surface to the mutation path.
-    console.warn('realtime publish failed', (error as Error)?.message);
+    // A missed bump degrades sync latency until the next mutation — it must
+    // never fail the mutation itself.
+    console.warn('revision bump failed', (error as Error)?.message);
   }
+}
+
+export async function readRevisions(): Promise<Record<OpsTopic, number>> {
+  const empty = Object.fromEntries(OPS_TOPICS.map((topic) => [topic, 0])) as Record<
+    OpsTopic,
+    number
+  >;
+  try {
+    const doc = await (await getDb())
+      .collection('sync')
+      .findOne({ _id: SYNC_DOC_ID as never });
+    const topics = (doc as { topics?: Record<string, number> } | null)?.topics ?? {};
+    for (const topic of OPS_TOPICS) empty[topic] = topics[topic] ?? 0;
+  } catch {
+    // Read failure surfaces as zeros; clients treat it as no change.
+  }
+  return empty;
 }

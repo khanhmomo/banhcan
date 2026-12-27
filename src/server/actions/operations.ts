@@ -47,7 +47,7 @@ import {
   startTrip,
 } from '@/server/services/trips';
 import { setDeliveryOrigin } from '@/server/services/settings';
-import { publishOpsEvent, type OpsTopic } from '@/server/realtime';
+import { bumpRevisions, type OpsTopic } from '@/server/realtime';
 import {
   deleteOrders,
   exportBackup,
@@ -72,12 +72,12 @@ function toErrorResult(error: unknown): ActionResult {
 
 function refresh(...topics: OpsTopic[]) {
   revalidatePath('/', 'layout');
-  // Fan-out runs in after() so the mutation response returns immediately
-  // while serverless execution stays alive until delivery completes — plain
-  // unawaited promises can freeze mid-publish in Vercel functions.
+  // Revision bump runs in after() so the mutation response returns
+  // immediately while serverless execution stays alive until the write
+  // completes — polling devices observe the change on their next cycle.
   const unique = [...new Set(topics.length ? topics : (['orders'] as OpsTopic[]))];
   after(async () => {
-    await Promise.all(unique.map((topic) => publishOpsEvent(topic)));
+    await bumpRevisions(unique);
   });
 }
 

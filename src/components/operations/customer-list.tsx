@@ -29,7 +29,10 @@ export function CustomerList({
   rows: CustomerListRow[];
   emptyMessage: string;
 }) {
-  const [customers, setCustomers] = useState(rows);
+  // Rows stay derived from server data so background synchronization updates
+  // the list in place; only confirmed deletions are subtracted locally.
+  const [removedIds, setRemovedIds] = useState<Set<string>>(new Set());
+  const customers = rows.filter((row) => !removedIds.has(row.id));
   const [confirming, setConfirming] = useState<CustomerListRow | null>(null);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState('');
@@ -44,7 +47,7 @@ export function CustomerList({
         setError(result.error);
         return;
       }
-      setCustomers((current) => current.filter((row) => row.id !== target.id));
+      setRemovedIds((current) => new Set(current).add(target.id));
       setConfirming(null);
     });
   }

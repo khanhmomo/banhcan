@@ -11,21 +11,24 @@ import {
 } from 'react';
 
 /**
- * Application-wide realtime synchronization.
+ * Application-wide smart polling synchronization.
  *
- * Architecture: devices subscribe to a single Ably channel with subscribe-only
- * tokens issued by /api/realtime-auth. Server actions publish minimal topic
- * events after successful database mutations — events never carry customer or
- * financial payloads, they are pure revalidation signals. On receipt the
- * client issues a targeted router.refresh(), which re-fetches server components
- * while preserving client state: scroll position, open dialogs, selected dates
- * and — critically — unsaved form inputs, because useState/useRef survive.
+ * A single global controller polls /api/revisions every 5 seconds while the
+ * app is visible. The endpoint returns only tiny per-topic counters — one
+ * indexed MongoDB read, sub-kilobyte response — so polling is cheap even
+ * across several devices. When a topic relevant to the current page has
+ * moved, the controller issues one batched router.refresh(): server
+ * components silently re-fetch while every piece of client state — unsaved
+ * form inputs, focus, scroll position, open dialogs, selected dates and
+ * filters — is preserved, making updates completely invisible.
  *
- * Resilience: Ably auto-reconnects; any state transition back to 'connected'
- * triggers a resync to cover events missed while disconnected or backgrounded
- * (iOS PWAs suspend connections in background). visibilitychange/focus/online
- * resyncs double as the lightweight fallback when the realtime service is
- * unavailable or unconfigured — the app stays correct, just less instant.
+ * Behavior guarantees:
+ * - No overlapping requests (in-flight guard) and one timer per instance.
+ * - Polling pauses while backgrounded/hidden; an immediate sync runs on
+ *   foreground, window focus, and network recovery.
+ * - Exponential backoff (5s → 60s cap) during network failures.
+ * - The first response only establishes the baseline — the initial page
+ *   load is already fresh, so no redundant refresh ever fires.
  */
 
 export type SyncStatus = 'connected' | 'connecting' | 'offline';
@@ -67,7 +70,8 @@ export function SyncStatusDot() {
   );
 }
 
-type OpsEvent = { topic?: string };
+const POLL_MS = 5000;
+const BACKOFF_CAP_MS = 60000;
 
 function relevantTopics(pathname: string): Set<string> {
   if (pathname.startsWith('/kitchen')) return new Set(['kitchen', 'orders']);
@@ -87,102 +91,103 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const [status, setStatus] = useState<SyncStatus>('connecting');
-  const pendingRefresh = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pathnameRef = useRef(pathname);
   useEffect(() => {
     pathnameRef.current = pathname;
   }, [pathname]);
 
   useEffect(() => {
-    let closed = false;
-    // Ably types are heavy for the dynamic-import boundary; the client is
-    // created once per mount and fully closed on unmount.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let client: any = null;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let channel: any = null;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let inFlight = false;
+    let backoffMs = POLL_MS;
+    let baseline: Record<string, number> | null = null;
+    let pendingRefresh: ReturnType<typeof setTimeout> | null = null;
+    let hadFailure = false;
 
     function scheduleRefresh() {
-      // Batch bursts of events into one refresh — e.g. a trip completion
-      // publishes trips+payments; the page should revalidate once.
-      if (pendingRefresh.current) return;
-      pendingRefresh.current = setTimeout(() => {
-        pendingRefresh.current = null;
+      // Batch simultaneous topic movements into a single revalidation.
+      if (pendingRefresh) return;
+      pendingRefresh = setTimeout(() => {
+        pendingRefresh = null;
         router.refresh();
-      }, 450);
+      }, 300);
     }
 
-    function onMessage(message: { data?: OpsEvent }) {
-      const topic = message.data?.topic;
-      if (!topic) return;
-      // Only refresh when the changed data can appear on the current page.
-      if (relevantTopics(pathnameRef.current).has(topic)) scheduleRefresh();
+    function schedule(delayMs: number) {
+      if (stopped) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(tick, delayMs);
     }
 
-    async function connect() {
+    async function tick() {
+      if (stopped) return;
+      if (document.visibilityState === 'hidden') {
+        // Paused while backgrounded — the visibility listener resumes with
+        // an immediate catch-up poll on foreground.
+        schedule(POLL_MS);
+        return;
+      }
+      if (inFlight) return;
+      inFlight = true;
       try {
-        const authProbe = await fetch('/api/realtime-auth', { cache: 'no-store' });
-        if (!authProbe.ok) {
-          // Unauthenticated or realtime not configured — foreground resync
-          // below still keeps devices eventually consistent.
-          setStatus('offline');
-          return;
-        }
-        const { default: Ably } = await import('ably');
-        if (closed) return;
-        client = new Ably.Realtime({ authUrl: '/api/realtime-auth', echoMessages: false });
-        client.connection.on((stateChange: { current: string; previous: string }) => {
-          if (stateChange.current === 'connected') {
-            setStatus('connected');
-            // Resync after any reconnect — covers events missed while
-            // disconnected, backgrounded, or asleep.
-            if (stateChange.previous !== 'initialized') router.refresh();
-          } else if (
-            stateChange.current === 'disconnected' ||
-            stateChange.current === 'suspended' ||
-            stateChange.current === 'failed'
-          ) {
-            setStatus('offline');
-          } else {
-            setStatus('connecting');
+        const response = await fetch('/api/revisions', { cache: 'no-store' });
+        if (!response.ok) throw new Error(`revisions ${response.status}`);
+        const revisions = (await response.json()) as Record<string, number>;
+        if (baseline === null) {
+          // First successful poll: establish the baseline only — the
+          // server-rendered page is already current.
+          baseline = revisions;
+        } else {
+          const relevant = relevantTopics(pathnameRef.current);
+          let changed = false;
+          for (const topic of Object.keys(revisions)) {
+            if ((revisions[topic] ?? 0) !== (baseline[topic] ?? 0)) {
+              if (relevant.has(topic)) changed = true;
+            }
           }
-        });
-        channel = client.channels.get('ops');
-        channel.subscribe('ops', onMessage);
+          baseline = revisions;
+          if (changed) scheduleRefresh();
+        }
+        backoffMs = POLL_MS;
+        hadFailure = false;
+        setStatus('connected');
       } catch {
-        setStatus('offline');
+        // Backoff during network failure — never overlap, never hammer.
+        if (!hadFailure) setStatus('offline');
+        hadFailure = true;
+        backoffMs = Math.min(backoffMs * 2, BACKOFF_CAP_MS);
+        if (!stopped) setStatus('connecting');
+      } finally {
+        inFlight = false;
+        if (!stopped) schedule(hadFailure ? backoffMs : POLL_MS);
       }
     }
 
-    void connect();
-
-    // Lifecycle resync — the fallback synchronization mechanism and the
-    // foreground recovery path for suspended PWA connections.
     function resync() {
-      if (document.visibilityState === 'visible') router.refresh();
+      if (stopped || document.visibilityState !== 'visible') return;
+      // Immediate catch-up on foreground/focus/reconnect — resets backoff
+      // and skips the wait for the next scheduled tick.
+      backoffMs = POLL_MS;
+      if (timer) clearTimeout(timer);
+      void tick();
     }
+
     document.addEventListener('visibilitychange', resync);
     window.addEventListener('focus', resync);
     window.addEventListener('online', resync);
+    void tick();
 
     return () => {
-      closed = true;
+      stopped = true;
+      if (timer) clearTimeout(timer);
+      if (pendingRefresh) clearTimeout(pendingRefresh);
       document.removeEventListener('visibilitychange', resync);
       window.removeEventListener('focus', resync);
       window.removeEventListener('online', resync);
-      if (pendingRefresh.current) {
-        clearTimeout(pendingRefresh.current);
-        pendingRefresh.current = null;
-      }
-      try {
-        if (channel) channel.unsubscribe('ops', onMessage);
-        if (client) client.close();
-      } catch {
-        // best-effort cleanup
-      }
     };
-    // One subscription for the session lifetime — pathname relevance is
-    // evaluated per-event via ref, so navigation never resubscribes.
+    // One controller per application instance — pathname relevance is
+    // evaluated per-poll via ref, so navigation never creates new timers.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
