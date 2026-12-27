@@ -112,8 +112,7 @@ export type TripProposalOrder = {
   totalCents: number;
   paidCents: number;
   balanceCents: number;
-  windowStart?: string;
-  windowEnd?: string;
+  deliveryTime?: string;
   windowWarning?: string;
 };
 
@@ -250,13 +249,14 @@ function buildProposal(
       const paid = paidByOrder.get(orderId) ?? 0;
       const total = orderTotalCents(order);
       let windowWarning: string | undefined;
-      if (eta && order.requestedWindow?.endLocal) {
-        const [hours, minutes] = order.requestedWindow.endLocal.split(':').map(Number);
+      const deliveryTime = order.deliveryTimeLocal ?? order.requestedWindow?.startLocal;
+      if (eta && deliveryTime) {
+        const [hours, minutes] = deliveryTime.split(':').map(Number);
         const endMinutes = hours * 60 + minutes;
         const [etaHours, etaMins] = chicagoTimeHHmm(eta).split(':').map(Number);
         const etaMinutes = etaHours * 60 + etaMins;
         if (etaMinutes > endMinutes + 15) {
-          windowWarning = `Dự kiến đến trễ hơn khung giờ khách hẹn (${order.requestedWindow.startLocal}–${order.requestedWindow.endLocal})`;
+          windowWarning = `Dự kiến đến trễ hơn giờ khách hẹn (${deliveryTime})`;
         }
       }
       return {
@@ -277,8 +277,7 @@ function buildProposal(
         totalCents: total,
         paidCents: paid,
         balanceCents: total - paid,
-        windowStart: order.requestedWindow?.startLocal,
-        windowEnd: order.requestedWindow?.endLocal,
+        deliveryTime,
         windowWarning,
       };
     });
@@ -307,27 +306,22 @@ function buildProposal(
   }
   // Conflicting windows across different stops at the same time.
   const timedEntries = stops
-    .filter((stop) => stop.orders.some((order) => order.windowStart && order.windowEnd))
+    .filter((stop) => stop.orders.some((order) => order.deliveryTime))
     .map((stop) => ({
       addressText: stop.addressText,
       names: stop.orders
-        .filter((order) => order.windowStart && order.windowEnd)
+        .filter((order) => order.deliveryTime)
         .map((order) => order.customerName)
         .join(', '),
-      windowStart: stop.orders.find((order) => order.windowStart)?.windowStart,
-      windowEnd: stop.orders.find((order) => order.windowEnd)?.windowEnd,
+      deliveryTime: stop.orders.find((order) => order.deliveryTime)?.deliveryTime,
     }));
   for (let a = 0; a < timedEntries.length; a += 1) {
     for (let b = a + 1; b < timedEntries.length; b += 1) {
       const first = timedEntries[a]!;
       const second = timedEntries[b]!;
-      if (
-        first.windowStart === second.windowStart &&
-        first.windowEnd === second.windowEnd &&
-        first.addressText !== second.addressText
-      ) {
+      if (first.deliveryTime === second.deliveryTime && first.addressText !== second.addressText) {
         warnings.push(
-          `${first.names} và ${second.names} hẹn cùng khung giờ ${first.windowStart}–${first.windowEnd} — không thể đến cả hai cùng lúc.`,
+          `${first.names} và ${second.names} hẹn cùng giờ ${first.deliveryTime} — không thể đến cả hai cùng lúc.`,
         );
       }
     }
@@ -562,9 +556,7 @@ function stopOrderSnapshot(
     },
     totalCents: orderTotalCents(order),
     paidAtStartCents,
-    requestedWindow: order.requestedWindow
-      ? { startLocal: order.requestedWindow.startLocal, endLocal: order.requestedWindow.endLocal }
-      : undefined,
+    deliveryTimeLocal: order.deliveryTimeLocal ?? order.requestedWindow?.startLocal,
     status: 'pending' as const,
   };
 }

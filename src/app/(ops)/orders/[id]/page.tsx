@@ -64,8 +64,8 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           <span className="text-sm text-muted-foreground">
             {formatBusinessDate(order.businessDate)} ·{' '}
             <span>{vi.fulfillment[order.fulfillment]}</span>
-            {order.requestedWindow
-              ? ` · ${order.requestedWindow.startLocal}${order.requestedWindow.endLocal ? `–${order.requestedWindow.endLocal}` : ''}`
+            {(order.deliveryTimeLocal ?? order.requestedWindow?.startLocal)
+              ? ` · ${order.deliveryTimeLocal ?? order.requestedWindow?.startLocal}`
               : ''}
           </span>
           <span

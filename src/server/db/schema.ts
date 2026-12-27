@@ -134,6 +134,7 @@ export const collectionValidators: Record<string, Validator> = {
             endLocal: { bsonType: 'string' },
           },
         },
+        deliveryTimeLocal: { bsonType: 'string' },
         deliveryInstructions: { bsonType: 'string' },
         customerNotes: { bsonType: 'string' },
         items: {
@@ -561,6 +562,14 @@ export async function migrateDatabase(db: Db) {
       { 'items.quantity': { $exists: false } },
       { $set: { 'items.$[item].quantity': 1 } },
       { arrayFilters: [{ 'item.quantity': { $exists: false } }] },
+    ),
+    // Backfill the scheduled delivery time from the legacy window start.
+    // Non-destructive: the requestedWindow object is preserved on historical
+    // documents; reads fall back to it even before this migration runs.
+    // Idempotent — only fills documents missing the new field.
+    db.collection('orders').updateMany(
+      { deliveryTimeLocal: { $exists: false }, 'requestedWindow.startLocal': { $exists: true } },
+      [{ $set: { deliveryTimeLocal: '$requestedWindow.startLocal' } }],
     ),
   ]);
 }

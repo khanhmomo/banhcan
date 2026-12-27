@@ -65,6 +65,7 @@ export type StopOrderData = {
   totalCents: number;
   paidCents: number;
   balanceCents: number;
+  deliveryTimeLocal?: string;
   requestedWindow?: { startLocal: string; endLocal: string };
   status: 'pending' | 'delivered' | 'deferred' | 'returned' | 'canceled';
   outcome?: 'delivered_paid' | 'delivered_unpaid';
@@ -635,10 +636,10 @@ function OrderCard({
               {shortOrderId(order.orderNumber)}
             </span>
           </p>
-          {order.requestedWindow ? (
+          {(order.deliveryTimeLocal ?? order.requestedWindow?.startLocal) ? (
             <p className="flex items-center gap-1 text-[11px] text-muted-foreground">
               <Clock className="size-3" aria-hidden />
-              {order.requestedWindow.startLocal}–{order.requestedWindow.endLocal}
+              {order.deliveryTimeLocal ?? order.requestedWindow?.startLocal}
               {order.unit ? ` · ${order.unit}` : ''}
             </p>
           ) : order.unit ? (

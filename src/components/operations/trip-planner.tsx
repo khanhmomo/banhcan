@@ -17,8 +17,7 @@ export type PlannerRow = {
   phone: string;
   locationText: string;
   unit?: string;
-  windowStart?: string;
-  windowEnd?: string;
+  deliveryTime?: string;
   itemsText: string;
   balanceCents: number;
   totalCents: number;
@@ -93,11 +92,10 @@ export function TripPlanner({
                 </span>
               </label>
               <div className="flex shrink-0 items-center gap-3 text-xs">
-                {row.windowStart ? (
+                {row.deliveryTime ? (
                   <span className="flex items-center gap-1 font-medium text-foreground tabular-nums">
                     <Clock className="size-3.5 text-muted-foreground" aria-hidden />
-                    {row.windowStart}
-                    {row.windowEnd ? `–${row.windowEnd}` : ''}
+                    {row.deliveryTime}
                   </span>
                 ) : null}
                 <span className="flex items-center gap-1 font-medium text-success">

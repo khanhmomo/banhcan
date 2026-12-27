@@ -13,7 +13,6 @@ import type {
   CounterDocument,
   PaymentEventDocument,
   ProductDocument,
-  RequestedWindow,
 } from '@/server/db/types';
 import { writeAudit } from '@/server/services/audit';
 import { conflict, notFound, ServiceError } from '@/server/services/errors';
@@ -24,7 +23,6 @@ import {
   netPaymentCents,
   orderTotalCents,
 } from '@/server/services/payments';
-import { chicagoLocalToUtc } from '@/server/services/time';
 import { resolveLocationText } from '@/server/services/locations';
 import type { LocationSnapshot } from '@/server/db/types';
 import {
@@ -35,20 +33,6 @@ import {
 
 function ordersCollection(db: Db) {
   return db.collection<OrderDocument>('orders');
-}
-
-function requestedWindow(input: {
-  businessDate: string;
-  requestedWindowStart?: string;
-  requestedWindowEnd?: string;
-}): RequestedWindow | undefined {
-  if (!input.requestedWindowStart || !input.requestedWindowEnd) return undefined;
-  return {
-    startUtc: chicagoLocalToUtc(input.businessDate, input.requestedWindowStart),
-    endUtc: chicagoLocalToUtc(input.businessDate, input.requestedWindowEnd),
-    startLocal: input.requestedWindowStart,
-    endLocal: input.requestedWindowEnd,
-  };
 }
 
 async function resolveLocation(
@@ -189,7 +173,7 @@ async function buildOrderFields(
     customerSnapshot: { displayName: customer.displayName, phoneE164: customer.phoneE164 },
     fulfillment: input.fulfillment,
     locationSnapshot,
-    requestedWindow: requestedWindow(input),
+    deliveryTimeLocal: input.deliveryTime,
     deliveryInstructions: input.deliveryInstructions,
     customerNotes: input.customerNotes,
     items,
@@ -399,8 +383,7 @@ export async function duplicateOrder(actor: Session, orderIdInput: unknown, targ
     locationText: existing.locationSnapshot?.text ?? '',
     locationId: existing.locationSnapshot?.locationId?.toString(),
     unit: existing.locationSnapshot?.unit ?? '',
-    requestedWindowStart: existing.requestedWindow?.startLocal,
-    requestedWindowEnd: existing.requestedWindow?.endLocal,
+    deliveryTime: existing.deliveryTimeLocal ?? existing.requestedWindow?.startLocal,
     deliveryInstructions: existing.deliveryInstructions,
     customerNotes: existing.customerNotes,
     items: existing.items.map((item) => ({

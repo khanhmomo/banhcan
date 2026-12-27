@@ -59,8 +59,7 @@ export default async function OrdersPage({
     paidCents: row.paidCents,
     totalCents: row.totalCents,
     balanceCents: row.balanceCents,
-    windowStart: row.order.requestedWindow?.startLocal,
-    windowEnd: row.order.requestedWindow?.endLocal,
+    deliveryTime: row.order.deliveryTimeLocal ?? row.order.requestedWindow?.startLocal,
     needsAddress:
       row.order.fulfillment === 'delivery' &&
       (!row.order.locationSnapshot ||

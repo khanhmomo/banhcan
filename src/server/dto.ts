@@ -91,7 +91,7 @@ export type OrderDto = {
     verified: boolean;
     unit?: string;
   };
-  requestedWindow?: { startLocal: string; endLocal: string };
+  deliveryTimeLocal?: string;
   deliveryInstructions: string;
   customerNotes: string;
   items: OrderItemDto[];
@@ -138,12 +138,7 @@ export function orderDto(order: OrderDocument): OrderDto {
           unit: order.locationSnapshot.unit,
         }
       : undefined,
-    requestedWindow: order.requestedWindow
-      ? {
-          startLocal: order.requestedWindow.startLocal,
-          endLocal: order.requestedWindow.endLocal,
-        }
-      : undefined,
+    deliveryTimeLocal: order.deliveryTimeLocal ?? order.requestedWindow?.startLocal,
     deliveryInstructions: order.deliveryInstructions,
     customerNotes: order.customerNotes,
     items: order.items.map((item) => ({

@@ -86,8 +86,7 @@ export const orderInputSchema = z
     locationText: z.string().trim().max(500).default(''),
     locationId: objectIdSchema.optional(),
     unit: z.string().trim().max(120).default(''),
-    requestedWindowStart: localTimeSchema.optional(),
-    requestedWindowEnd: localTimeSchema.optional(),
+    deliveryTime: localTimeSchema.optional(),
     deliveryInstructions: z.string().trim().max(800).default(''),
     customerNotes: z.string().trim().max(800).default(''),
     items: z.array(orderItemInputSchema).min(1).max(100),
@@ -109,24 +108,6 @@ export const orderInputSchema = z
         code: 'custom',
         path: ['locationText'],
         message: 'Delivery requires a location',
-      });
-    }
-    if (Boolean(value.requestedWindowStart) !== Boolean(value.requestedWindowEnd)) {
-      context.addIssue({
-        code: 'custom',
-        path: ['requestedWindowStart'],
-        message: 'Delivery window requires start and end times',
-      });
-    }
-    if (
-      value.requestedWindowStart &&
-      value.requestedWindowEnd &&
-      value.requestedWindowStart >= value.requestedWindowEnd
-    ) {
-      context.addIssue({
-        code: 'custom',
-        path: ['requestedWindowEnd'],
-        message: 'Window end must be after start',
       });
     }
   });

@@ -64,8 +64,7 @@ type PersistedState = {
   fulfillment: 'delivery' | 'pickup';
   location: { text: string; locationId?: string };
   unit: string;
-  windowStart: string;
-  windowEnd: string;
+  deliveryTime: string;
   deliveryInstructions: string;
   customerNotes: string;
   items: ItemDraft[];
@@ -165,11 +164,8 @@ export function OrderForm({
         : { text: '' }),
   );
   const [unit, setUnit] = useState(persisted?.unit ?? order?.location?.unit ?? '');
-  const [windowStart, setWindowStart] = useState(
-    persisted?.windowStart ?? order?.requestedWindow?.startLocal ?? '',
-  );
-  const [windowEnd, setWindowEnd] = useState(
-    persisted?.windowEnd ?? order?.requestedWindow?.endLocal ?? '',
+  const [deliveryTime, setDeliveryTime] = useState(
+    persisted?.deliveryTime ?? order?.deliveryTimeLocal ?? '',
   );
   const [deliveryInstructions, setDeliveryInstructions] = useState(
     persisted?.deliveryInstructions ?? order?.deliveryInstructions ?? '',
@@ -192,10 +188,10 @@ export function OrderForm({
   const [detailsOpen, setDetailsOpen] = useState(
     persisted?.detailsOpen ??
       Boolean(
-        order?.requestedWindow ||
+        order?.deliveryTimeLocal ||
         order?.deliveryInstructions ||
         order?.customerNotes ||
-        persisted?.windowStart,
+        persisted?.deliveryTime,
       ),
   );
   const [expandedPortion, setExpandedPortion] = useState<string | null>(null);
@@ -209,8 +205,7 @@ export function OrderForm({
       fulfillment,
       location,
       unit,
-      windowStart,
-      windowEnd,
+      deliveryTime,
       deliveryInstructions,
       customerNotes,
       items,
@@ -256,8 +251,7 @@ export function OrderForm({
         fulfillment,
         location,
         unit,
-        windowStart,
-        windowEnd,
+        deliveryTime,
         deliveryInstructions,
         customerNotes,
         items,
@@ -284,8 +278,7 @@ export function OrderForm({
     fulfillment,
     location,
     unit,
-    windowStart,
-    windowEnd,
+    deliveryTime,
     deliveryInstructions,
     customerNotes,
     items,
@@ -415,8 +408,7 @@ export function OrderForm({
         customerId,
         businessDate: order?.businessDate ?? businessDate,
         fulfillment,
-        requestedWindowStart: windowStart || undefined,
-        requestedWindowEnd: windowEnd || undefined,
+        deliveryTime: deliveryTime || undefined,
         deliveryInstructions,
         customerNotes,
         items: items.map((item) => ({
@@ -979,26 +971,15 @@ export function OrderForm({
               </button>
               {detailsOpen ? (
                 <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="grid grid-cols-[minmax(0,1fr)] gap-1 text-xs font-medium text-muted-foreground">
-                      Giờ bắt đầu
-                      <Input
-                        type="time"
-                        value={windowStart}
-                        onChange={(event) => setWindowStart(event.target.value)}
-                        className="h-9"
-                      />
-                    </label>
-                    <label className="grid grid-cols-[minmax(0,1fr)] gap-1 text-xs font-medium text-muted-foreground">
-                      Giờ kết thúc
-                      <Input
-                        type="time"
-                        value={windowEnd}
-                        onChange={(event) => setWindowEnd(event.target.value)}
-                        className="h-9"
-                      />
-                    </label>
-                  </div>
+                  <label className="grid grid-cols-[minmax(0,1fr)] gap-1 text-xs font-medium text-muted-foreground">
+                    Giờ giao hàng
+                    <Input
+                      type="time"
+                      value={deliveryTime}
+                      onChange={(event) => setDeliveryTime(event.target.value)}
+                      className="h-9"
+                    />
+                  </label>
                   {fulfillment === 'delivery' ? (
                     <Input
                       value={deliveryInstructions}

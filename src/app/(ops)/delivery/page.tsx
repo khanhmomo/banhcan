@@ -43,8 +43,7 @@ function toPlannerRow(row: Row): PlannerRow {
     phone: row.order.customerSnapshot.phoneE164,
     locationText: location ? displayLocationText(location) : '',
     unit: location?.unit,
-    windowStart: row.order.requestedWindow?.startLocal,
-    windowEnd: row.order.requestedWindow?.endLocal,
+    deliveryTime: row.order.deliveryTimeLocal ?? row.order.requestedWindow?.startLocal,
     itemsText: itemsSummaryText(row.order.items),
     balanceCents: row.balanceCents,
     totalCents: row.totalCents,
@@ -80,11 +79,10 @@ function SimpleRow({ row, tone }: { row: Row; tone?: 'success' | 'muted' }) {
             </span>
           </div>
           <div className="flex shrink-0 items-center gap-3 text-xs">
-            {row.order.requestedWindow ? (
+            {(row.order.deliveryTimeLocal ?? row.order.requestedWindow?.startLocal) ? (
               <span className="flex items-center gap-1 font-medium text-foreground tabular-nums">
                 <Clock className="size-3.5 text-muted-foreground" aria-hidden />
-                {row.order.requestedWindow.startLocal}
-                {row.order.requestedWindow.endLocal ? `–${row.order.requestedWindow.endLocal}` : ''}
+                {row.order.deliveryTimeLocal ?? row.order.requestedWindow?.startLocal}
               </span>
             ) : null}
           </div>
@@ -183,15 +181,15 @@ export default async function DeliveryPage({
   const deliveries = active
     .filter((row) => row.order.fulfillment === 'delivery')
     .sort((a, b) =>
-      (a.order.requestedWindow?.startLocal ?? '99:99').localeCompare(
-        b.order.requestedWindow?.startLocal ?? '99:99',
+      ((a.order.deliveryTimeLocal ?? a.order.requestedWindow?.startLocal) ?? '99:99').localeCompare(
+        (b.order.deliveryTimeLocal ?? b.order.requestedWindow?.startLocal) ?? '99:99',
       ),
     );
   const pickups = active
     .filter((row) => row.order.fulfillment === 'pickup')
     .sort((a, b) =>
-      (a.order.requestedWindow?.startLocal ?? '99:99').localeCompare(
-        b.order.requestedWindow?.startLocal ?? '99:99',
+      ((a.order.deliveryTimeLocal ?? a.order.requestedWindow?.startLocal) ?? '99:99').localeCompare(
+        (b.order.deliveryTimeLocal ?? b.order.requestedWindow?.startLocal) ?? '99:99',
       ),
     );
 
@@ -387,8 +385,8 @@ export default async function DeliveryPage({
                   <span className="font-medium">{row.order.customerSnapshot.displayName}</span>
                   <span className="ml-2 text-xs text-muted-foreground tabular-nums">
                     {row.order.orderNumber}
-                    {row.order.requestedWindow?.startLocal
-                      ? ` · ${row.order.requestedWindow.startLocal}`
+                    {(row.order.deliveryTimeLocal ?? row.order.requestedWindow?.startLocal)
+                      ? ` · ${row.order.deliveryTimeLocal ?? row.order.requestedWindow?.startLocal}`
                       : ''}
                   </span>
                 </div>

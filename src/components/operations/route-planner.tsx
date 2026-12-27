@@ -264,10 +264,9 @@ export function RoutePlanner({
                         </span>
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs">
-                        {order.windowStart ? (
+                        {order.deliveryTime ? (
                           <span className="tabular-nums text-muted-foreground">
-                            {order.windowStart}
-                            {order.windowEnd ? `–${order.windowEnd}` : ''}
+                            {order.deliveryTime}
                           </span>
                         ) : null}
                         <span className="text-muted-foreground">

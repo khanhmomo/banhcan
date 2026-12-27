@@ -25,8 +25,7 @@ export type OrderRow = {
   paidCents: number;
   totalCents: number;
   balanceCents: number;
-  windowStart?: string;
-  windowEnd?: string;
+  deliveryTime?: string;
   needsAddress?: boolean;
 };
 
@@ -101,7 +100,7 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
         case 'customer':
           return dir * a.customerName.localeCompare(b.customerName);
         case 'time':
-          return dir * (a.windowStart ?? '99:99').localeCompare(b.windowStart ?? '99:99');
+          return dir * (a.deliveryTime ?? '99:99').localeCompare(b.deliveryTime ?? '99:99');
         case 'kitchen':
           return (
             dir *
@@ -440,9 +439,7 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
                     </Link>
                   </td>
                   <td className="px-3 py-2.5 whitespace-nowrap text-muted-foreground tabular-nums">
-                    {row.windowStart
-                      ? `${row.windowStart}${row.windowEnd ? `–${row.windowEnd}` : ''}`
-                      : '—'}
+                    {row.deliveryTime ?? '—'}
                   </td>
                   <td className="px-3 py-2.5 whitespace-nowrap">{itemsSummary(row)}</td>
                   <td
@@ -539,10 +536,10 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
                     <span className="tabular-nums">#{row.orderNumber.split('-').pop()}</span>
                     <span aria-hidden>·</span>
                     <span className="truncate">{itemsSummary(row)}</span>
-                    {row.windowStart ? (
+                    {row.deliveryTime ? (
                       <>
                         <span aria-hidden>·</span>
-                        <span className="shrink-0 tabular-nums">{row.windowStart}</span>
+                        <span className="shrink-0 tabular-nums">{row.deliveryTime}</span>
                       </>
                     ) : null}
                   </div>

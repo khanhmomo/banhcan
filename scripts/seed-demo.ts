@@ -186,8 +186,7 @@ type OrderSpec = {
   customer: number;
   items: ItemSpec[];
   fulfillment?: 'delivery' | 'pickup';
-  windowStart?: string;
-  windowEnd?: string;
+  deliveryTime?: string;
   feeCents?: number;
   discountCents?: number;
   paidRatio?: number;
@@ -206,8 +205,7 @@ const specs: OrderSpec[] = [
   {
     customer: 0,
     items: [tray(), tray()],
-    windowStart: '10:00',
-    windowEnd: '10:30',
+    deliveryTime: '10:00',
     paidRatio: 1,
     payMethod: 'zelle',
     preparedCount: 2,
@@ -225,8 +223,7 @@ const specs: OrderSpec[] = [
       }),
       portion(),
     ],
-    windowStart: '10:30',
-    windowEnd: '11:00',
+    deliveryTime: '10:30',
     paidRatio: 0.5,
     payMethod: 'zelle',
     preparedCount: 2,
@@ -236,16 +233,14 @@ const specs: OrderSpec[] = [
   {
     customer: 2,
     items: [tray(), tray({ proteinOption: 'beef_only', note: 'Beef only, no pork' })],
-    windowStart: '11:00',
-    windowEnd: '11:30',
+    deliveryTime: '11:00',
     paidRatio: 0,
     preparedCount: 1,
   },
   {
     customer: 3,
     items: [tray()],
-    windowStart: '11:00',
-    windowEnd: '12:00',
+    deliveryTime: '11:00',
     paidRatio: 1,
     payMethod: 'cash',
     preparedCount: 1,
@@ -255,16 +250,14 @@ const specs: OrderSpec[] = [
   {
     customer: 4,
     items: [portion(), portion()],
-    windowStart: '11:15',
-    windowEnd: '11:45',
+    deliveryTime: '11:15',
     paidRatio: 0,
     fulfillment: 'pickup',
   },
   {
     customer: 5,
     items: [tray(), tray(), tray()],
-    windowStart: '11:30',
-    windowEnd: '12:00',
+    deliveryTime: '11:30',
     paidRatio: 0.25,
     payMethod: 'zelle',
     preparedCount: 3,
@@ -273,8 +266,7 @@ const specs: OrderSpec[] = [
   {
     customer: 6,
     items: [tray(), portion({ note: 'Extra green onion, sauce on the side' })],
-    windowStart: '12:00',
-    windowEnd: '12:30',
+    deliveryTime: '12:00',
     paidRatio: 1,
     payMethod: 'cash',
     packedCount: 2,
@@ -288,24 +280,21 @@ const specs: OrderSpec[] = [
         allergyFlag: true,
       }),
     ],
-    windowStart: '12:00',
-    windowEnd: '12:30',
+    deliveryTime: '12:00',
     paidRatio: 0,
     fulfillment: 'pickup',
   },
   {
     customer: 8,
     items: [tray()],
-    windowStart: '12:30',
-    windowEnd: '13:00',
+    deliveryTime: '12:30',
     paidRatio: 1,
     payMethod: 'zelle',
   },
   {
     customer: 9,
     items: [tray(), tray(), portion()],
-    windowStart: '13:00',
-    windowEnd: '13:30',
+    deliveryTime: '13:00',
     paidRatio: 0,
     preparedCount: 1,
   },
@@ -313,8 +302,7 @@ const specs: OrderSpec[] = [
   {
     customer: 1,
     items: [tray()],
-    windowStart: '13:30',
-    windowEnd: '14:00',
+    deliveryTime: '13:30',
     paidRatio: 1,
     payMethod: 'cash',
   },
@@ -325,8 +313,7 @@ const specs: OrderSpec[] = [
       tray({ proteinOption: 'custom', note: 'Half shrimp half beef if possible' }),
       portion(),
     ],
-    windowStart: '14:00',
-    windowEnd: '14:30',
+    deliveryTime: '14:00',
     paidRatio: 0.5,
     payMethod: 'zelle',
     discountCents: 500,
@@ -334,8 +321,7 @@ const specs: OrderSpec[] = [
   {
     customer: 3,
     items: [tray()],
-    windowStart: '14:00',
-    windowEnd: '15:00',
+    deliveryTime: '14:00',
     paidRatio: 0,
     cancel: true,
     notes: 'Customer canceled — wrong date',
@@ -343,8 +329,7 @@ const specs: OrderSpec[] = [
   {
     customer: 5,
     items: [portion()],
-    windowStart: '14:30',
-    windowEnd: '15:00',
+    deliveryTime: '14:30',
     paidRatio: 1,
     payMethod: 'cash',
     packedCount: 1,
@@ -353,8 +338,7 @@ const specs: OrderSpec[] = [
   {
     customer: 7,
     items: [tray(), tray()],
-    windowStart: '15:00',
-    windowEnd: '15:30',
+    deliveryTime: '15:00',
     paidRatio: 1,
     payMethod: 'zelle',
     preparedCount: 1,
@@ -362,32 +346,28 @@ const specs: OrderSpec[] = [
   {
     customer: 8,
     items: [portion(), portion({ note: 'Extra crispy' })],
-    windowStart: '15:00',
-    windowEnd: '15:30',
+    deliveryTime: '15:00',
     paidRatio: 0,
   },
   {
     customer: 9,
     items: [tray()],
-    windowStart: '15:30',
-    windowEnd: '16:00',
+    deliveryTime: '15:30',
     paidRatio: 0.5,
     payMethod: 'cash',
   },
   {
     customer: 4,
     items: [tray(), portion()],
-    windowStart: '16:00',
-    windowEnd: '16:30',
+    deliveryTime: '16:00',
     paidRatio: 0,
     fulfillment: 'pickup',
   },
-  { customer: 0, items: [tray()], windowStart: '16:30', windowEnd: '17:00', paidRatio: 0 },
+  { customer: 0, items: [tray()], deliveryTime: '16:30', paidRatio: 0 },
   {
     customer: 3,
     items: [tray(), tray(), tray(), tray()],
-    windowStart: '17:00',
-    windowEnd: '17:30',
+    deliveryTime: '17:00',
     paidRatio: 0.5,
     payMethod: 'zelle',
     feeCents: 500,
@@ -396,17 +376,15 @@ const specs: OrderSpec[] = [
   {
     customer: 2,
     items: [tray()],
-    windowStart: '17:30',
-    windowEnd: '18:00',
+    deliveryTime: '17:30',
     paidRatio: 1,
     payMethod: 'zelle',
   },
-  { customer: 6, items: [tray(), tray()], windowStart: '18:00', windowEnd: '18:30', paidRatio: 0 },
+  { customer: 6, items: [tray(), tray()], deliveryTime: '18:00', paidRatio: 0 },
   {
     customer: 5,
     items: [portion(), portion(), portion(), portion()],
-    windowStart: '18:00',
-    windowEnd: '18:30',
+    deliveryTime: '18:00',
     paidRatio: 1,
     payMethod: 'cash',
   },
@@ -463,8 +441,7 @@ const specs: OrderSpec[] = [
     payMethod: 'cash',
     packedCount: 1,
     locationText: 'cho tan binh',
-    windowStart: '11:45',
-    windowEnd: '12:15',
+    deliveryTime: '11:45',
   },
   {
     customer: 1,
@@ -472,8 +449,7 @@ const specs: OrderSpec[] = [
     paidRatio: 0,
     packedCount: 2,
     locationText: 'Nhà của Kha',
-    windowStart: '12:15',
-    windowEnd: '12:45',
+    deliveryTime: '12:15',
   },
   {
     customer: 2,
@@ -484,8 +460,7 @@ const specs: OrderSpec[] = [
     paidRatio: 0,
     packedCount: 2,
     locationText: 'Nhà chị Hạnh',
-    windowStart: '13:00',
-    windowEnd: '13:30',
+    deliveryTime: '13:00',
     instructions: 'Call when close',
   },
 
@@ -499,8 +474,7 @@ const specs: OrderSpec[] = [
     packedCount: 2,
     locationText:
       'https://www.google.com/maps/place/10900+Scarsdale+Blvd,+Houston,+TX+77089/@29.5931234,-95.2345678,17z/data=!3m1!4b1!4m5!3m4!1s0x864093cafe123456:0xabcdef1234567890!8m2!3d29.5931234!4d-95.2323791?entry=ttu',
-    windowStart: '11:30',
-    windowEnd: '12:00',
+    deliveryTime: '11:30',
     instructions:
       'Gọi trước khi đến 10 phút giúp chị. Cổng sắt màu xanh bên phải, nhà cuối hẻm, để bánh trên bàn đá trước cửa nếu không ai ra nhận, chụp hình gửi qua tin nhắn giúp chị nha.',
   },
@@ -521,8 +495,7 @@ const specs: OrderSpec[] = [
     paidRatio: 0,
     packedCount: 6,
     locationText: 'https://maps.app.goo.gl/aBcDeFgHiJkLmNoPq',
-    windowStart: '12:00',
-    windowEnd: '12:30',
+    deliveryTime: '12:00',
     instructions: 'Nhà trong khu chung cư, gọi khi tới cổng.',
   },
 ];
@@ -593,8 +566,7 @@ async function main() {
               : '1000 Seed Street, Houston, TX 77000'))
           : '',
       unit: '',
-      requestedWindowStart: spec.windowStart,
-      requestedWindowEnd: spec.windowEnd,
+      deliveryTime: spec.deliveryTime,
       deliveryInstructions: spec.instructions ?? '',
       customerNotes: spec.notes ?? '',
       items: spec.items.map((item) => ({

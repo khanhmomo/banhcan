@@ -136,6 +136,9 @@ export type RequestedWindow = {
   endLocal: string;
 };
 
+/** Scheduled delivery time as HH:mm in the business timezone. */
+export type DeliveryTimeLocal = string;
+
 export type OrderDocument = {
   _id: ObjectId;
   orderNumber: string;
@@ -147,6 +150,7 @@ export type OrderDocument = {
   addressSnapshot?: AddressSnapshot;
   locationSnapshot?: LocationSnapshot;
   requestedWindow?: RequestedWindow;
+  deliveryTimeLocal?: DeliveryTimeLocal;
   deliveryInstructions: string;
   customerNotes: string;
   items: OrderItemDocument[];
@@ -244,6 +248,7 @@ export type TripStopOrder = {
    * collections from money collected during the trip. */
   paidAtStartCents?: number;
   requestedWindow?: { startLocal: string; endLocal: string };
+  deliveryTimeLocal?: string;
   status: TripStopOrderStatus;
   outcome?: 'delivered_paid' | 'delivered_unpaid';
   completedAt?: Date;
