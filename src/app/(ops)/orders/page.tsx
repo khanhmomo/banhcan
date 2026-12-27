@@ -56,6 +56,7 @@ export default async function OrdersPage({
     itemsText: itemsSummaryText(row.order.items),
     itemCount: row.order.items.length,
     packedCount: row.order.items.filter((item) => item.kitchenState === 'packed').length,
+    preparedCount: row.order.items.filter((item) => item.kitchenState === 'prepared').length,
     paidCents: row.paidCents,
     totalCents: row.totalCents,
     balanceCents: row.balanceCents,

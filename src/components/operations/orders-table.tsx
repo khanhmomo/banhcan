@@ -3,7 +3,18 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState, useTransition } from 'react';
-import { ArrowDown, ArrowUp, ArrowUpDown, MapPin, Search } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Banknote,
+  Check,
+  ChefHat,
+  MapPin,
+  Package,
+  Search,
+  Truck,
+} from 'lucide-react';
 
 import { formatCents } from '@/lib/money';
 import { deleteOrdersAction, previewDeleteOrdersAction } from '@/server/actions/operations';
@@ -22,6 +33,7 @@ export type OrderRow = {
   itemsText: string;
   itemCount: number;
   packedCount: number;
+  preparedCount: number;
   paidCents: number;
   totalCents: number;
   balanceCents: number;
@@ -61,6 +73,65 @@ const kitchenTone = {
 
 function itemsSummary(row: OrderRow) {
   return row.itemsText || '—';
+}
+
+/**
+ * Compact four-step order progress — read-only, derived entirely from
+ * existing kitchen, delivery, and payment state. Steps are independent:
+ * a prepaid order shows a green payment step while kitchen steps are gray.
+ */
+function ProgressSteps({ row }: { row: OrderRow }) {
+  const cooked = row.itemCount > 0 && row.preparedCount + row.packedCount >= row.itemCount;
+  const packed = row.itemCount > 0 && row.packedCount >= row.itemCount;
+  const delivered = row.state === 'delivered' || row.state === 'picked_up';
+  const paid = paymentStatus(row) === 'paid';
+  const steps = [
+    { label: 'Đã nấu', icon: ChefHat, done: cooked },
+    { label: 'Đã gói', icon: Package, done: packed },
+    { label: 'Đã giao', icon: Truck, done: delivered },
+    { label: 'Đã thu tiền', icon: Banknote, done: paid },
+  ];
+  return (
+    <div className="flex w-full items-start" aria-hidden>
+      {steps.map((step, index) => {
+        const Icon = step.icon;
+        return (
+          <div key={step.label} className="contents">
+            {index > 0 ? (
+              <span
+                className={cn(
+                  'mt-2 h-px min-w-1 flex-1',
+                  steps[index - 1]!.done && step.done ? 'bg-success/60' : 'bg-border',
+                )}
+              />
+            ) : null}
+            <div className="flex shrink-0 flex-col items-center gap-0.5">
+              <span
+                className={cn(
+                  'flex size-4 items-center justify-center rounded-full',
+                  step.done ? 'bg-success text-white' : 'bg-muted text-muted-foreground',
+                )}
+              >
+                {step.done ? (
+                  <Check className="size-2.5" strokeWidth={3.5} />
+                ) : (
+                  <Icon className="size-2.5" />
+                )}
+              </span>
+              <span
+                className={cn(
+                  'text-[9px] leading-none whitespace-nowrap',
+                  step.done ? 'font-medium text-success' : 'text-muted-foreground',
+                )}
+              >
+                {step.label}
+              </span>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 type SortKey = 'customer' | 'time' | 'kitchen' | 'balance' | 'total';
@@ -436,6 +507,9 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
                       <span className="block text-xs text-muted-foreground tabular-nums">
                         {row.orderNumber}
                       </span>
+                      <span className="mt-1.5 block max-w-56">
+                        <ProgressSteps row={row} />
+                      </span>
                     </Link>
                   </td>
                   <td className="px-3 py-2.5 whitespace-nowrap text-muted-foreground tabular-nums">
@@ -570,6 +644,9 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
                         {vi.location.shortWarning}
                       </span>
                     ) : null}
+                  </div>
+                  <div className="mt-1.5">
+                    <ProgressSteps row={row} />
                   </div>
                 </div>
               </Link>
