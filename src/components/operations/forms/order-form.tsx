@@ -7,7 +7,6 @@ import {
   ChevronLeft,
   Minus,
   Plus,
-  Search,
   Trash2,
   TriangleAlert,
   UserRound,
@@ -57,10 +56,9 @@ function centsToDollars(cents: number) {
 }
 
 type PersistedState = {
-  customerMode: 'existing' | 'new';
   customerId: string | null;
-  newName: string;
-  newPhone: string;
+  name: string;
+  phone: string;
   fulfillment: 'delivery' | 'pickup';
   location: { text: string; locationId?: string };
   unit: string;
@@ -136,10 +134,6 @@ export function OrderForm({
   const [persisted] = useState<PersistedState | null>(loadPersisted);
   const bypassDiscardWarning = useRef(false);
 
-  const [customerMode, setCustomerMode] = useState<'existing' | 'new'>(
-    persisted?.customerMode ?? 'existing',
-  );
-  const [search, setSearch] = useState('');
   const [results, setResults] = useState<CustomerDto[]>([]);
   const [customer, setCustomer] = useState<CustomerDto | null>(() => {
     if (persisted?.customerId) {
@@ -151,8 +145,15 @@ export function OrderForm({
     }
     return initialCustomer ?? null;
   });
-  const [newName, setNewName] = useState(persisted?.newName ?? '');
-  const [newPhone, setNewPhone] = useState(persisted?.newPhone ?? '');
+  const [name, setName] = useState(
+    persisted?.name ?? initialCustomer?.displayName ?? '',
+  );
+  const [phone, setPhone] = useState(
+    persisted?.phone ?? (initialCustomer ? formatPhone(initialCustomer.phoneE164) : ''),
+  );
+  const [searchText, setSearchText] = useState('');
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
 
   const [fulfillment, setFulfillment] = useState<'delivery' | 'pickup'>(
     persisted?.fulfillment ?? order?.fulfillment ?? 'delivery',
@@ -198,10 +199,9 @@ export function OrderForm({
 
   function currentSnapshot(): string {
     return JSON.stringify({
-      customerMode,
       customerId: customer?.id ?? null,
-      newName,
-      newPhone,
+      name,
+      phone,
       fulfillment,
       location,
       unit,
@@ -244,10 +244,9 @@ export function OrderForm({
     const handle = setTimeout(() => {
       if (bypassDiscardWarning.current) return;
       const state: PersistedState = {
-        customerMode,
         customerId: customer?.id ?? null,
-        newName,
-        newPhone,
+        name,
+        phone,
         fulfillment,
         location,
         unit,
@@ -271,10 +270,9 @@ export function OrderForm({
     }, 250);
     return () => clearTimeout(handle);
   }, [
-    customerMode,
     customer,
-    newName,
-    newPhone,
+    name,
+    phone,
     fulfillment,
     location,
     unit,
@@ -294,16 +292,17 @@ export function OrderForm({
 
   useEffect(() => {
     const handle = setTimeout(() => {
-      if (!search.trim()) {
+      if (!searchText.trim()) {
         setResults([]);
         return;
       }
-      void searchCustomersAction(search).then(setResults);
+      void searchCustomersAction(searchText).then((matches) => {
+        setResults(matches);
+        setActiveIndex(-1);
+      });
     }, 200);
     return () => clearTimeout(handle);
-  }, [search]);
-
-  const displayedCustomers = search.trim() ? results : initialCustomers;
+  }, [searchText]);
 
   function catalogPrice(sku: string) {
     return products.find((product) => product.sku === sku)?.priceCents ?? 0;
@@ -375,25 +374,86 @@ export function OrderForm({
   }
 
   function selectCustomer(next: CustomerDto) {
+    // Explicit selection only — never automatic. Populates both fields.
     setCustomer(next);
-    setSearch('');
+    setName(next.displayName);
+    setPhone(formatPhone(next.phoneE164));
+    setDropdownOpen(false);
+    setSearchText('');
+    setResults([]);
+  }
+
+  function editName(value: string) {
+    setName(value);
+    // Any manual edit detaches the selected customer so existing records
+    // are never accidentally reused for a different person.
+    if (customer) setCustomer(null);
+    setSearchText(value);
+    setDropdownOpen(true);
+  }
+
+  function editPhone(value: string) {
+    setPhone(value);
+    if (customer) setCustomer(null);
+    setSearchText(value);
+    setDropdownOpen(true);
+  }
+
+  function onCustomerKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (!dropdownOpen || !results.length) {
+      if (event.key === 'Escape') setDropdownOpen(false);
+      return;
+    }
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setActiveIndex((index) => (index + 1) % results.length);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setActiveIndex((index) => (index <= 0 ? results.length - 1 : index - 1));
+    } else if (event.key === 'Enter' && activeIndex >= 0 && results[activeIndex]) {
+      event.preventDefault();
+      selectCustomer(results[activeIndex]);
+    } else if (event.key === 'Escape') {
+      setDropdownOpen(false);
+      setActiveIndex(-1);
+    } else if (event.key === 'Tab') {
+      // Tab must move focus without ever selecting a suggestion.
+      setDropdownOpen(false);
+      setActiveIndex(-1);
+    }
   }
 
   async function submit() {
     setError('');
     startTransition(async () => {
       let customerId = customer?.id ?? '';
-      if (mode === 'create' && customerMode === 'new') {
-        const created = await createCustomerAction({
-          displayName: newName,
-          phone: newPhone,
-          savedAddresses: [],
-        });
-        if (!created.ok || !created.id) {
-          setError(created.ok ? 'Không tạo được khách hàng' : created.error);
+      if (mode === 'create' && !customerId) {
+        if (!name.trim() || !phone.trim()) {
+          setError(vi.orderForm.selectCustomerFirst);
           return;
         }
-        customerId = created.id;
+        // Reuse an existing customer when the phone number matches exactly —
+        // prevents unintended duplicates without merging same-name customers.
+        const digits = phone.replace(/\D/g, '').slice(-10);
+        if (digits.length >= 7) {
+          const matches = await searchCustomersAction(phone);
+          const exact = matches.find(
+            (entry) => entry.phoneE164.replace(/\D/g, '').slice(-10) === digits,
+          );
+          if (exact) customerId = exact.id;
+        }
+        if (!customerId) {
+          const created = await createCustomerAction({
+            displayName: name,
+            phone,
+            savedAddresses: [],
+          });
+          if (!created.ok || !created.id) {
+            setError(created.ok ? 'Không tạo được khách hàng' : created.error);
+            return;
+          }
+          customerId = created.id;
+        }
       }
       if (!customerId) {
         setError(vi.orderForm.selectCustomerFirst);
@@ -466,11 +526,7 @@ export function OrderForm({
   }
 
   const customerReady =
-    mode === 'edit'
-      ? true
-      : customerMode === 'existing'
-        ? Boolean(customer)
-        : Boolean(newName.trim() && newPhone.trim());
+    mode === 'edit' ? true : Boolean(customer) || Boolean(name.trim() && phone.trim());
   const locationReady = fulfillment === 'pickup' || Boolean(location.text.trim());
   const canSubmit = customerReady && items.length > 0 && locationReady && !pending;
 
@@ -567,119 +623,95 @@ export function OrderForm({
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[1fr_320px] lg:items-start">
         <div className="grid grid-cols-[minmax(0,1fr)] min-w-0 gap-4">
-          {/* Customer */}
+          {/* Customer — unified name + phone with autocomplete overlay.
+              Nothing is pre-selected or auto-matched; an existing customer is
+              used only when the user explicitly picks a suggestion. */}
           {mode === 'create' ? (
             <section className="rounded-lg border border-border bg-card">
-              <header className="flex items-center justify-between border-b border-border px-4 py-2.5">
+              <header className="border-b border-border px-4 py-2.5">
                 <h2 className="text-sm font-semibold">{vi.orderForm.customerSection}</h2>
-                <div className="flex rounded-md border border-input p-0.5">
-                  {(['existing', 'new'] as const).map((nextMode) => (
-                    <button
-                      key={nextMode}
-                      type="button"
-                      onClick={() => setCustomerMode(nextMode)}
-                      className={cn(
-                        'h-7 rounded px-2.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                        customerMode === nextMode
-                          ? 'bg-secondary text-foreground'
-                          : 'text-muted-foreground hover:text-foreground',
-                      )}
-                    >
-                      {vi.orderForm[nextMode]}
-                    </button>
-                  ))}
-                </div>
               </header>
-              <div className="px-4 py-3">
-                {customerMode === 'existing' ? (
-                  customer ? (
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-secondary">
-                          <UserRound className="size-4 text-muted-foreground" aria-hidden />
-                        </span>
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium">{customer.displayName}</p>
-                          <p className="text-xs text-muted-foreground tabular-nums">
-                            {formatPhone(customer.phoneE164)}
-                          </p>
-                        </div>
-                      </div>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setCustomer(null)}
-                      >
-                        {vi.common.change}
-                      </Button>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
-                      <div className="relative">
-                        <Search
-                          className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-                          aria-hidden
-                        />
-                        <Input
-                          value={search}
-                          onChange={(event) => setSearch(event.target.value)}
-                          placeholder={vi.customers.searchPlaceholder}
-                          aria-label={vi.common.search}
-                          className="pl-8"
-                          autoFocus={mode === 'create'}
-                        />
-                      </div>
-                      {displayedCustomers.length ? (
-                        <ul className="max-h-52 divide-y divide-border/60 overflow-y-auto rounded-md border border-border">
-                          {displayedCustomers.slice(0, 8).map((entry) => (
-                            <li key={entry.id}>
-                              <button
-                                type="button"
-                                onClick={() => selectCustomer(entry)}
-                                className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left outline-none hover:bg-accent focus-visible:bg-accent"
-                              >
-                                <span className="min-w-0">
-                                  <span className="block truncate text-sm font-medium">
-                                    {entry.displayName}
-                                  </span>
-                                  <span className="block text-xs text-muted-foreground tabular-nums">
-                                    {formatPhone(entry.phoneE164)}
-                                  </span>
-                                </span>
-                                {entry.savedAddresses[0] ? (
-                                  <span className="hidden max-w-40 truncate text-xs text-muted-foreground sm:block">
-                                    {entry.savedAddresses[0].line1}
-                                  </span>
-                                ) : null}
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
-                      ) : (
-                        <p className="py-1 text-xs text-muted-foreground">
-                          {search.trim() ? vi.customers.empty : vi.customers.startTyping}
-                        </p>
-                      )}
-                    </div>
-                  )
-                ) : (
-                  <div className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2">
-                    <Input
-                      value={newName}
-                      onChange={(event) => setNewName(event.target.value)}
-                      placeholder={vi.customers.nameLabel}
-                      aria-label={vi.customers.nameLabel}
-                    />
-                    <Input
-                      value={newPhone}
-                      onChange={(event) => setNewPhone(event.target.value)}
-                      placeholder={vi.customers.phoneLabel}
-                      aria-label={vi.customers.phoneLabel}
-                      inputMode="tel"
-                    />
-                  </div>
-                )}
+              <div
+                className="px-4 py-3"
+                onBlur={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                    setDropdownOpen(false);
+                    setActiveIndex(-1);
+                  }
+                }}
+              >
+                <div className="relative grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2">
+                  <Input
+                    value={name}
+                    onChange={(event) => editName(event.target.value)}
+                    onKeyDown={onCustomerKeyDown}
+                    onFocus={() => {
+                      if (searchText.trim() && results.length) setDropdownOpen(true);
+                    }}
+                    placeholder="Tên khách hàng"
+                    aria-label="Tên khách hàng"
+                    autoComplete="off"
+                    autoFocus={mode === 'create'}
+                  />
+                  <Input
+                    value={phone}
+                    onChange={(event) => editPhone(event.target.value)}
+                    onKeyDown={onCustomerKeyDown}
+                    onFocus={() => {
+                      if (searchText.trim() && results.length) setDropdownOpen(true);
+                    }}
+                    placeholder="Số điện thoại"
+                    aria-label="Số điện thoại"
+                    inputMode="tel"
+                    autoComplete="off"
+                  />
+                  {dropdownOpen && searchText.trim() && results.length ? (
+                    <ul
+                      role="listbox"
+                      aria-label="Khách hàng trùng khớp"
+                      className="absolute inset-x-0 top-full z-20 mt-1 max-h-52 divide-y divide-border/60 overflow-y-auto rounded-md border border-border bg-card shadow-lg"
+                    >
+                      {results.slice(0, 8).map((entry, index) => (
+                        <li key={entry.id} role="option" aria-selected={index === activeIndex}>
+                          <button
+                            type="button"
+                            onMouseDown={(event) => {
+                              // MouseDown fires before blur so tap/click selection
+                              // is never swallowed by the dropdown closing.
+                              event.preventDefault();
+                              selectCustomer(entry);
+                            }}
+                            onMouseEnter={() => setActiveIndex(index)}
+                            className={cn(
+                              'flex w-full items-center justify-between gap-2 px-3 py-2 text-left outline-none',
+                              index === activeIndex ? 'bg-accent' : 'hover:bg-accent/60',
+                            )}
+                          >
+                            <span className="min-w-0">
+                              <span className="block truncate text-sm font-medium">
+                                {entry.displayName}
+                              </span>
+                              <span className="block text-xs text-muted-foreground tabular-nums">
+                                {formatPhone(entry.phoneE164)}
+                              </span>
+                            </span>
+                            {entry.savedAddresses[0] ? (
+                              <span className="hidden max-w-40 truncate text-xs text-muted-foreground sm:block">
+                                {entry.savedAddresses[0].line1}
+                              </span>
+                            ) : null}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+                {customer ? (
+                  <p className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <UserRound className="size-3.5" aria-hidden />
+                    Khách quen — thông tin đã lưu sẽ được dùng cho đơn này
+                  </p>
+                ) : null}
               </div>
             </section>
           ) : null}
