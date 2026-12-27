@@ -9,6 +9,7 @@ import { operationsNavItems } from '@/config/navigation';
 import { vi } from '@/lib/vi';
 import { cn } from '@/lib/utils';
 import { lockDevice } from '@/server/auth-actions';
+import { SyncStatusDot } from '@/components/realtime/realtime-provider';
 
 export type ShellIntegrationStatus = {
   database: boolean;
@@ -165,6 +166,7 @@ export function AppShell({
             <div className="flex-1">
               <LockButton full />
             </div>
+            <SyncStatusDot />
             <SettingsLink />
           </div>
         </div>
@@ -178,6 +180,7 @@ export function AppShell({
             <div className="flex h-12 items-center justify-between px-4 pt-[env(safe-area-inset-top)]">
               <Wordmark compact />
               <div className="flex items-center gap-1">
+                <SyncStatusDot />
                 <SettingsLink />
                 <LockButton />
               </div>

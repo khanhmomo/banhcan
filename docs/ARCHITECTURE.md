@@ -56,7 +56,7 @@ Driver Mode (`/delivery/trip`) is a dedicated fullscreen experience that replace
 
 ## Realtime and freshness
 
-Start with authenticated polling (e.g. 5–10s foreground + refetch on focus/write) and clear last-sync status; reliable and low complexity. Upgrade to Ably/Pusher using authenticated channels and invalidation-only messages if latency requires it. Database remains authoritative. Disallow duplicate trip/receipt/order creation from double tap or retry.
+Application-wide multi-device synchronization uses **Ably** managed pub/sub (see `docs/REALTIME_SETUP.md` for setup and cost). Server actions publish minimal topic events (`orders`, `customers`, `kitchen`, `trips`, `payments`, `settings`, `locations`) on the single `ops` channel after successful database mutations, inside Next.js `after()` so responses stay fast while serverless execution survives until delivery. Browsers subscribe with short-lived subscribe-only tokens from `/api/realtime-auth`; events are invalidation-only signals and never carry customer or financial payloads. Clients apply topic-to-route relevance filtering, batch bursts into a single `router.refresh()` per 450ms — server components re-fetch while client state (unsaved forms, scroll, dialogs) is preserved. Reconnects and foreground/focus/online transitions trigger targeted resyncs; the focus-resync path doubles as the fallback when realtime is unconfigured. The database remains the authoritative source of truth: transactions, version checks, ledger idempotency, and unique keys are the concurrency guards — realtime never writes data.
 
 ## PWA
 

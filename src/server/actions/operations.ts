@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { after } from 'next/server';
 import { ZodError } from 'zod';
 
 import { translateError } from '@/lib/error-vi';
@@ -46,6 +47,7 @@ import {
   startTrip,
 } from '@/server/services/trips';
 import { setDeliveryOrigin } from '@/server/services/settings';
+import { publishOpsEvent, type OpsTopic } from '@/server/realtime';
 import {
   deleteOrders,
   exportBackup,
@@ -68,15 +70,22 @@ function toErrorResult(error: unknown): ActionResult {
   return { ok: false, error: translateError('Something went wrong. Please retry.') };
 }
 
-function refresh() {
+function refresh(...topics: OpsTopic[]) {
   revalidatePath('/', 'layout');
+  // Fan-out runs in after() so the mutation response returns immediately
+  // while serverless execution stays alive until delivery completes — plain
+  // unawaited promises can freeze mid-publish in Vercel functions.
+  const unique = [...new Set(topics.length ? topics : (['orders'] as OpsTopic[]))];
+  after(async () => {
+    await Promise.all(unique.map((topic) => publishOpsEvent(topic)));
+  });
 }
 
 export async function createCustomerAction(input: unknown): Promise<ActionResult> {
   try {
     const actor = await requireSession();
     const id = await createCustomer(actor, input);
-    refresh();
+    refresh('customers');
     return { ok: true, id };
   } catch (error) {
     return toErrorResult(error);
@@ -90,7 +99,7 @@ export async function updateCustomerAction(
   try {
     const actor = await requireSession();
     await updateCustomer(actor, customerId, input);
-    refresh();
+    refresh('customers');
     return { ok: true, id: customerId };
   } catch (error) {
     return toErrorResult(error);
@@ -101,7 +110,7 @@ export async function deleteCustomerAction(customerId: string): Promise<ActionRe
   try {
     const actor = await requireSession();
     await deleteCustomer(actor, customerId);
-    refresh();
+    refresh('customers');
     return { ok: true, id: customerId };
   } catch (error) {
     return toErrorResult(error);
@@ -112,7 +121,7 @@ export async function restoreCustomerAction(customerId: string): Promise<ActionR
   try {
     const actor = await requireSession();
     await restoreCustomer(actor, customerId);
-    refresh();
+    refresh('customers');
     return { ok: true, id: customerId };
   } catch (error) {
     return toErrorResult(error);
@@ -123,7 +132,7 @@ export async function permanentDeleteCustomerAction(customerId: string): Promise
   try {
     const actor = await requireSession();
     await permanentDeleteCustomer(actor, customerId);
-    refresh();
+    refresh('customers');
     return { ok: true, id: customerId };
   } catch (error) {
     return toErrorResult(error);
@@ -134,7 +143,7 @@ export async function createOrderAction(input: unknown): Promise<ActionResult> {
   try {
     const actor = await requireSession();
     const id = await createOrder(actor, input);
-    refresh();
+    refresh('orders');
     return { ok: true, id };
   } catch (error) {
     return toErrorResult(error);
@@ -145,7 +154,7 @@ export async function updateOrderAction(orderId: string, input: unknown): Promis
   try {
     const actor = await requireSession();
     await updateOrder(actor, orderId, input);
-    refresh();
+    refresh('orders');
     return { ok: true, id: orderId };
   } catch (error) {
     return toErrorResult(error);
@@ -160,7 +169,7 @@ export async function cancelOrderAction(
   try {
     const actor = await requireSession();
     await cancelOrder(actor, orderId, { expectedVersion, reason });
-    refresh();
+    refresh('orders');
     return { ok: true, id: orderId };
   } catch (error) {
     return toErrorResult(error);
@@ -174,7 +183,7 @@ export async function duplicateOrderAction(
   try {
     const actor = await requireSession();
     const id = await duplicateOrder(actor, orderId, targetDate);
-    refresh();
+    refresh('orders');
     return { ok: true, id };
   } catch (error) {
     return toErrorResult(error);
@@ -185,7 +194,7 @@ export async function recordPaymentAction(input: unknown): Promise<ActionResult>
   try {
     const actor = await requireSession();
     const result = await recordPayment(actor, input);
-    refresh();
+    refresh('payments');
     return { ok: true, id: result.payment._id.toString() };
   } catch (error) {
     return toErrorResult(error);
@@ -196,7 +205,7 @@ export async function recordRefundAction(input: unknown): Promise<ActionResult> 
   try {
     const actor = await requireSession();
     const result = await recordRefund(actor, input);
-    refresh();
+    refresh('payments');
     return { ok: true, id: result.payment._id.toString() };
   } catch (error) {
     return toErrorResult(error);
@@ -207,7 +216,7 @@ export async function recordTipAction(input: unknown): Promise<ActionResult> {
   try {
     const actor = await requireSession();
     const result = await recordTip(actor, input);
-    refresh();
+    refresh('payments');
     return { ok: true, id: result.payment._id.toString() };
   } catch (error) {
     return toErrorResult(error);
@@ -218,7 +227,7 @@ export async function correctTipAction(input: unknown): Promise<ActionResult> {
   try {
     const actor = await requireSession();
     await correctTip(actor, input);
-    refresh();
+    refresh('payments');
     return { ok: true };
   } catch (error) {
     return toErrorResult(error);
@@ -233,7 +242,7 @@ export async function setKitchenUnitStateAction(
   try {
     const actor = await requireSession();
     await setKitchenUnitState(actor, orderId, itemId, target);
-    refresh();
+    refresh('kitchen');
     return { ok: true };
   } catch (error) {
     return toErrorResult(error);
@@ -255,7 +264,7 @@ export async function resolveOrderLocationAction(
   try {
     const actor = await requireSession();
     await resolveOrderLocation(actor, orderId, input);
-    refresh();
+    refresh('orders');
     return { ok: true, id: orderId };
   } catch (error) {
     return toErrorResult(error);
@@ -269,7 +278,7 @@ export async function adoptSavedLocationAction(
   try {
     const actor = await requireSession();
     await adoptSavedLocation(actor, orderId, { expectedVersion });
-    refresh();
+    refresh('orders');
     return { ok: true, id: orderId };
   } catch (error) {
     return toErrorResult(error);
@@ -280,7 +289,7 @@ export async function createLocationAction(input: unknown): Promise<ActionResult
   try {
     const actor = await requireSession();
     const id = await createLocation(actor, input);
-    refresh();
+    refresh('locations');
     return { ok: true, id };
   } catch (error) {
     return toErrorResult(error);
@@ -294,7 +303,7 @@ export async function updateLocationAction(
   try {
     const actor = await requireSession();
     await updateLocation(actor, locationId, input);
-    refresh();
+    refresh('locations');
     return { ok: true, id: locationId };
   } catch (error) {
     return toErrorResult(error);
@@ -305,7 +314,7 @@ export async function archiveLocationAction(locationId: string): Promise<ActionR
   try {
     const actor = await requireSession();
     await archiveLocation(actor, locationId);
-    refresh();
+    refresh('locations');
     return { ok: true, id: locationId };
   } catch (error) {
     return toErrorResult(error);
@@ -316,7 +325,7 @@ export async function unarchiveLocationAction(locationId: string): Promise<Actio
   try {
     const actor = await requireSession();
     await unarchiveLocation(actor, locationId);
-    refresh();
+    refresh('locations');
     return { ok: true, id: locationId };
   } catch (error) {
     return toErrorResult(error);
@@ -327,7 +336,7 @@ export async function deleteOrdersAction(orderIds: string[]): Promise<ActionResu
   try {
     const actor = await requireSession();
     await deleteOrders(actor, orderIds);
-    refresh();
+    refresh('orders');
     return { ok: true };
   } catch (error) {
     return toErrorResult(error);
@@ -343,7 +352,7 @@ export async function restoreOrdersAction(orderIds: string[]): Promise<ActionRes
   try {
     const actor = await requireSession();
     await restoreOrders(actor, orderIds);
-    refresh();
+    refresh('orders');
     return { ok: true };
   } catch (error) {
     return toErrorResult(error);
@@ -354,7 +363,7 @@ export async function permanentDeleteOrdersAction(orderIds: string[]): Promise<A
   try {
     const actor = await requireSession();
     await permanentDeleteOrders(actor, orderIds);
-    refresh();
+    refresh('orders');
     return { ok: true };
   } catch (error) {
     return toErrorResult(error);
@@ -373,7 +382,7 @@ export async function setDeliveryOriginAction(
   try {
     const actor = await requireSession();
     const outcome = await setDeliveryOrigin(actor, input);
-    refresh();
+    refresh('settings');
     return { ok: true, verified: outcome?.verified };
   } catch (error) {
     return toErrorResult(error);
@@ -394,7 +403,7 @@ export async function startTripAction(input: unknown): Promise<ActionResult> {
   try {
     const actor = await requireSession();
     const result = await startTrip(actor, input);
-    refresh();
+    refresh('trips');
     return { ok: true, id: result.tripId };
   } catch (error) {
     return toErrorResult(error);
@@ -405,7 +414,7 @@ export async function completeStopOrderAction(input: unknown): Promise<ActionRes
   try {
     const actor = await requireSession();
     await completeStopOrder(actor, input);
-    refresh();
+    refresh('trips', 'payments');
     return { ok: true };
   } catch (error) {
     return toErrorResult(error);
@@ -416,7 +425,7 @@ export async function deferStopOrdersAction(input: unknown): Promise<ActionResul
   try {
     const actor = await requireSession();
     await deferStopOrders(actor, input);
-    refresh();
+    refresh('trips');
     return { ok: true };
   } catch (error) {
     return toErrorResult(error);
@@ -427,7 +436,7 @@ export async function returnStopOrderAction(input: unknown): Promise<ActionResul
   try {
     const actor = await requireSession();
     await returnStopOrder(actor, input);
-    refresh();
+    refresh('trips');
     return { ok: true };
   } catch (error) {
     return toErrorResult(error);
@@ -438,7 +447,7 @@ export async function releaseReturnedOrderAction(orderId: string): Promise<Actio
   try {
     const actor = await requireSession();
     await releaseReturnedOrder(actor, orderId);
-    refresh();
+    refresh('trips');
     return { ok: true };
   } catch (error) {
     return toErrorResult(error);
@@ -449,7 +458,7 @@ export async function reorderStopsAction(input: unknown): Promise<ActionResult> 
   try {
     const actor = await requireSession();
     await reorderStops(actor, input);
-    refresh();
+    refresh('trips');
     return { ok: true };
   } catch (error) {
     return toErrorResult(error);
@@ -460,7 +469,7 @@ export async function reoptimizeTripAction(input: unknown): Promise<ActionResult
   try {
     const actor = await requireSession();
     await reoptimizeTrip(actor, input);
-    refresh();
+    refresh('trips');
     return { ok: true };
   } catch (error) {
     return toErrorResult(error);
@@ -471,7 +480,7 @@ export async function cancelTripAction(input: unknown): Promise<ActionResult> {
   try {
     const actor = await requireSession();
     await cancelTrip(actor, input);
-    refresh();
+    refresh('trips');
     return { ok: true };
   } catch (error) {
     return toErrorResult(error);
@@ -482,7 +491,7 @@ export async function endTripAction(input: unknown): Promise<ActionResult> {
   try {
     const actor = await requireSession();
     await endTrip(actor, input);
-    refresh();
+    refresh('trips');
     return { ok: true };
   } catch (error) {
     return toErrorResult(error);
@@ -493,7 +502,7 @@ export async function deleteTripsAction(tripIds: string[]): Promise<ActionResult
   try {
     const actor = await requireSession();
     await deleteTrips(actor, tripIds);
-    refresh();
+    refresh('trips');
     return { ok: true };
   } catch (error) {
     return toErrorResult(error);
@@ -504,7 +513,7 @@ export async function restoreTripsAction(tripIds: string[]): Promise<ActionResul
   try {
     const actor = await requireSession();
     await restoreTrips(actor, tripIds);
-    refresh();
+    refresh('trips');
     return { ok: true };
   } catch (error) {
     return toErrorResult(error);
@@ -515,7 +524,7 @@ export async function permanentDeleteTripsAction(tripIds: string[]): Promise<Act
   try {
     const actor = await requireSession();
     await permanentDeleteTrips(actor, tripIds);
-    refresh();
+    refresh('trips');
     return { ok: true };
   } catch (error) {
     return toErrorResult(error);
