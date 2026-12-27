@@ -52,7 +52,7 @@ function orderInput(overrides: Record<string, unknown> = {}) {
     customerNotes: '',
     items: [
       {
-        productSku: 'TRAY' as const,
+        productSku: 'PARTY_TRAY' as const,
         proteinOption: 'regular' as const,
         note: '',
         allergyFlag: false,

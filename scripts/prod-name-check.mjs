@@ -27,7 +27,7 @@ if (href) {
   await page.goto(`${BASE}${href}`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(1000);
   const text = await page.evaluate(() => document.querySelector('main').innerText);
-  console.log('Khay lớn present:', text.includes('Khay lớn'));
+  console.log('Party Tray present:', text.includes('Party Tray'));
   console.log('English legacy present:', /Party Tray|Individual Portion/.test(text));
 }
 await browser.close();

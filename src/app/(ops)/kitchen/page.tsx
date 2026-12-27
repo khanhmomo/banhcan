@@ -51,6 +51,7 @@ export default async function KitchenPage({
         itemId: item.itemId,
         index: index + 1,
         productName: item.productName,
+        quantity: item.quantity ?? 1,
         proteinOption: item.proteinOption,
         note: item.note,
         allergyFlag: item.allergyFlag,

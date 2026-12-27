@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { itemQuantity, lineTotalCents } from '@/lib/menu';
+
 import { ObjectId } from 'mongodb';
 
 import { getDb } from '@/server/db/mongo';
@@ -53,16 +55,20 @@ export async function dailyReport(businessDate: string) {
   const active = rows.filter((row) => row.order.state !== 'canceled');
   const bookedCents = active.reduce((sum, row) => sum + row.totalCents, 0);
   const outstandingCents = active.reduce((sum, row) => sum + Math.max(row.balanceCents, 0), 0);
-  const portions = active.reduce(
-    (counts, row) => {
-      for (const item of row.order.items) {
-        if (item.productSku === 'TRAY') counts.trays += 1;
-        else counts.individual += 1;
-      }
-      return counts;
-    },
-    { trays: 0, individual: 0 },
-  );
+  // Dynamic product breakdown — quantities sold and sales amounts per
+  // product line identity (sku+name+price), so custom items appear under
+  // their own names and future products need no code change.
+  const productMap = new Map<string, { name: string; quantity: number; salesCents: number }>();
+  for (const row of active) {
+    for (const item of row.order.items) {
+      const key = `${item.productSku}|${item.productName}|${item.unitPriceCents}`;
+      const entry = productMap.get(key) ?? { name: item.productName, quantity: 0, salesCents: 0 };
+      entry.quantity += itemQuantity(item);
+      entry.salesCents += lineTotalCents(item);
+      productMap.set(key, entry);
+    }
+  }
+  const productBreakdown = [...productMap.values()].sort((a, b) => b.salesCents - a.salesCents);
 
   const startUtc = chicagoLocalToUtc(businessDate, '00:00');
   const endUtc = chicagoLocalToUtc(addDays(businessDate, 1), '00:00');
@@ -93,7 +99,7 @@ export async function dailyReport(businessDate: string) {
     canceledCount,
     bookedCents,
     outstandingCents,
-    portions,
+    productBreakdown,
     events,
     receiptsByMethod,
     refundsByMethod,

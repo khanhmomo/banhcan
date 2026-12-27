@@ -170,15 +170,15 @@ const customersData = [
 ];
 
 type ItemSpec = {
-  productSku: 'TRAY' | 'INDIVIDUAL';
+  productSku: 'STANDARD' | 'TOM_ONLY' | 'BO_ONLY' | 'PARTY_TRAY';
   proteinOption?: 'regular' | 'beef_only' | 'no_shrimp' | 'custom';
   note?: string;
   allergyFlag?: boolean;
 };
 
-const tray = (extra: Partial<ItemSpec> = {}): ItemSpec => ({ productSku: 'TRAY', ...extra });
+const tray = (extra: Partial<ItemSpec> = {}): ItemSpec => ({ productSku: 'PARTY_TRAY', ...extra });
 const portion = (extra: Partial<ItemSpec> = {}): ItemSpec => ({
-  productSku: 'INDIVIDUAL',
+  productSku: 'STANDARD',
   ...extra,
 });
 
@@ -569,7 +569,7 @@ async function main() {
   });
   console.log('seeded address book');
 
-  const prices: Record<'TRAY' | 'INDIVIDUAL', number> = { TRAY: 6000, INDIVIDUAL: 1500 };
+  const prices: Record<string, number> = { PARTY_TRAY: 6000, STANDARD: 1500, TOM_ONLY: 2000, BO_ONLY: 1800 };
   let count = 0;
   for (const spec of specs) {
     const customerId = customerIds[spec.customer];

@@ -42,7 +42,7 @@ function orderInput(overrides: Record<string, unknown> = {}) {
     customerNotes: '',
     items: [
       {
-        productSku: 'TRAY' as const,
+        productSku: 'PARTY_TRAY' as const,
         proteinOption: 'regular' as const,
         note: '',
         allergyFlag: false,
@@ -316,14 +316,16 @@ test('export backup includes all collections', async () => {
 test('deleting a paid order removes it from outstanding and product counts', async () => {
   const orderId = await services.createOrder(actor, orderInput({ businessDate: '2026-12-19' }));
   const reportBefore = await services.dailyReport('2026-12-19');
-  assert.equal(reportBefore.portions.trays, 1);
+  const trayCount = (report: typeof reportBefore) =>
+    report.productBreakdown.find((entry) => entry.name === 'Party Tray')?.quantity ?? 0;
+  assert.equal(trayCount(reportBefore), 1);
   const outstandingBefore = await services.listOutstandingOrders();
   assert.ok(outstandingBefore.some((entry) => entry.order._id.toString() === orderId));
 
   await services.deleteOrders(actor, [orderId]);
 
   const reportAfter = await services.dailyReport('2026-12-19');
-  assert.equal(reportAfter.portions.trays, 0, 'product counts recalculated');
+  assert.equal(trayCount(reportAfter), 0, 'product counts recalculated');
   assert.equal(reportAfter.outstandingCents, 0, 'outstanding recalculated');
   const outstandingAfter = await services.listOutstandingOrders();
   assert.ok(!outstandingAfter.some((entry) => entry.order._id.toString() === orderId));

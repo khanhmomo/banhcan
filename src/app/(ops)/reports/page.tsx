@@ -84,7 +84,7 @@ export default async function ReportsPage({
           value={formatCents(report.bookedCents)}
           hint={`${report.orderCount} ${vi.reports.ordersCount}${
             report.canceledCount ? ` · ${report.canceledCount} ${vi.reports.canceledCount}` : ''
-          } · ${report.portions.trays} ${vi.reports.traysCount}, ${report.portions.individual} ${vi.reports.portionsCount}`}
+          }`}
         />
         <KpiCard
           title="Đã thu"
@@ -204,6 +204,32 @@ export default async function ReportsPage({
                 })}
             </tbody>
           </table>
+        </section>
+
+        <section className="min-w-0 rounded-lg border border-border bg-card">
+          <h2 className="border-b border-border px-4 py-2.5 text-sm font-semibold">
+            Sản phẩm bán ra
+          </h2>
+          {report.productBreakdown.length ? (
+            <ul className="divide-y divide-border/60">
+              {report.productBreakdown.map((entry, index) => (
+                <li
+                  key={`${entry.name}-${index}`}
+                  className="flex items-center justify-between gap-3 px-4 py-2 text-sm"
+                >
+                  <span className="min-w-0 truncate">
+                    <span className="font-medium tabular-nums">{entry.quantity}×</span>{' '}
+                    {entry.name}
+                  </span>
+                  <span className="shrink-0 whitespace-nowrap font-medium tabular-nums">
+                    {formatCents(entry.salesCents)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="px-4 py-6 text-sm text-muted-foreground">Chưa có sản phẩm nào.</p>
+          )}
         </section>
 
         <section className="min-w-0 rounded-lg border border-border bg-card">

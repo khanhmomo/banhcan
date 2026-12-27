@@ -19,8 +19,7 @@ export type PlannerRow = {
   unit?: string;
   windowStart?: string;
   windowEnd?: string;
-  trays: number;
-  individuals: number;
+  itemsText: string;
   balanceCents: number;
   totalCents: number;
   deliveryInstructions: string;
@@ -46,8 +45,6 @@ export function TripPlanner({
   const chosen = useMemo(() => rows.filter((row) => selected.has(row.id)), [rows, selected]);
   const totals = useMemo(
     () => ({
-      trays: chosen.reduce((sum, row) => sum + row.trays, 0),
-      individuals: chosen.reduce((sum, row) => sum + row.individuals, 0),
       collected: chosen.reduce(
         (sum, row) => sum + (row.totalCents - Math.max(row.balanceCents, 0)),
         0,
@@ -119,14 +116,7 @@ export function TripPlanner({
                 </span>
               </span>
               <span className="text-muted-foreground tabular-nums">{formatPhone(row.phone)}</span>
-              <span className="text-muted-foreground">
-                {[
-                  row.trays ? `${row.trays} ${vi.trips.traysCount}` : '',
-                  row.individuals ? `${row.individuals} ${vi.trips.portionsCount}` : '',
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </span>
+              <span className="text-muted-foreground">{row.itemsText}</span>
               {row.balanceCents > 0 ? (
                 <span className="font-semibold text-warning tabular-nums">
                   {vi.delivery.collect} {formatCents(row.balanceCents)}
@@ -156,9 +146,6 @@ export function TripPlanner({
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
           <span className="font-semibold text-foreground">
             {vi.trips.selectedSummary(chosen.length)}
-          </span>
-          <span className="text-muted-foreground">
-            {totals.trays} {vi.trips.traysCount} · {totals.individuals} {vi.trips.portionsCount}
           </span>
           <span className="text-muted-foreground tabular-nums">
             {vi.trips.collected} {formatCents(totals.collected)}

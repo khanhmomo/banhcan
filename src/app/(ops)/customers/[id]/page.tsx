@@ -98,7 +98,7 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
                         </span>
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        {order.items.length} {vi.customers.portionsCount} ·{' '}
+                        {order.items.reduce((sum, item) => sum + (item.quantity ?? 1), 0)} {vi.customers.portionsCount} ·{' '}
                         {vi.fulfillment[order.fulfillment]}
                         {order.state === 'canceled' ? (
                           <span className="text-destructive">

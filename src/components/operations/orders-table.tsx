@@ -19,8 +19,7 @@ export type OrderRow = {
   customerPhone: string;
   fulfillment: 'delivery' | 'pickup';
   state: string;
-  trays: number;
-  portions: number;
+  itemsText: string;
   itemCount: number;
   packedCount: number;
   paidCents: number;
@@ -62,10 +61,7 @@ const kitchenTone = {
 } as const;
 
 function itemsSummary(row: OrderRow) {
-  const parts: string[] = [];
-  if (row.trays) parts.push(`${row.trays} khay`);
-  if (row.portions) parts.push(`${row.portions} phần`);
-  return parts.join(' · ') || '—';
+  return row.itemsText || '—';
 }
 
 type SortKey = 'customer' | 'time' | 'kitchen' | 'balance' | 'total';

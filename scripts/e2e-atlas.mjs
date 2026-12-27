@@ -114,8 +114,8 @@ try {
     .first()
     .click();
   await page.getByLabel('Địa chỉ giao hàng').fill('1000 Atlas Street, Houston, TX 77002');
-  await page.getByRole('button', { name: 'Thêm một Khay lớn' }).click();
-  await page.getByRole('button', { name: 'Thêm một Phần nhỏ' }).click();
+  await page.getByRole('button', { name: 'Thêm một Party Tray' }).click();
+  await page.getByRole('button', { name: 'Thêm một Standard' }).click();
   await page.getByRole('button', { name: 'Phần 1', exact: true }).click();
   await page.getByLabel('Ghi chú — phần 1').fill('NO SHRIMP — severe allergy');
   await page.getByRole('checkbox', { name: 'Dị ứng' }).first().check();

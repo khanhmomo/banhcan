@@ -37,7 +37,7 @@ function orderInput(locationText: string, extra: Record<string, unknown> = {}) {
     customerNotes: '',
     items: [
       {
-        productSku: 'INDIVIDUAL' as const,
+        productSku: 'STANDARD' as const,
         proteinOption: 'regular' as const,
         note: '',
         allergyFlag: false,

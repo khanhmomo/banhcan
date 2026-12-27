@@ -37,7 +37,7 @@ const demo = [
     address: '10720 Bellaire Blvd, Houston, TX 77072',
     items: [
       {
-        productSku: 'TRAY' as const,
+        productSku: 'PARTY_TRAY' as const,
         proteinOption: 'regular' as const,
         note: '',
         allergyFlag: false,
@@ -54,13 +54,13 @@ const demo = [
     address: '1000 Main St, Houston, TX 77002',
     items: [
       {
-        productSku: 'TRAY' as const,
+        productSku: 'PARTY_TRAY' as const,
         proteinOption: 'regular' as const,
         note: '',
         allergyFlag: false,
       },
       {
-        productSku: 'INDIVIDUAL' as const,
+        productSku: 'STANDARD' as const,
         proteinOption: 'no_shrimp' as const,
         note: 'Không tôm — dị ứng nặng',
         allergyFlag: true,
@@ -77,13 +77,13 @@ const demo = [
     address: '6100 Main St, Houston, TX 77005',
     items: [
       {
-        productSku: 'INDIVIDUAL' as const,
+        productSku: 'STANDARD' as const,
         proteinOption: 'regular' as const,
         note: '',
         allergyFlag: false,
       },
       {
-        productSku: 'INDIVIDUAL' as const,
+        productSku: 'STANDARD' as const,
         proteinOption: 'regular' as const,
         note: 'Nhiều hành lá',
         allergyFlag: false,
@@ -100,7 +100,7 @@ const demo = [
     address: '8400 Kirby Dr, Houston, TX 77054',
     items: [
       {
-        productSku: 'TRAY' as const,
+        productSku: 'PARTY_TRAY' as const,
         proteinOption: 'regular' as const,
         note: '',
         allergyFlag: false,
@@ -117,13 +117,13 @@ const demo = [
     address: '2600 Louisiana St, Houston, TX 77006',
     items: [
       {
-        productSku: 'TRAY' as const,
+        productSku: 'PARTY_TRAY' as const,
         proteinOption: 'regular' as const,
         note: '',
         allergyFlag: false,
       },
       {
-        productSku: 'INDIVIDUAL' as const,
+        productSku: 'STANDARD' as const,
         proteinOption: 'beef_only' as const,
         note: 'Không rau sống',
         allergyFlag: false,
@@ -174,7 +174,7 @@ async function main() {
     console.log('origin already configured — leaving it unchanged');
   }
 
-  const prices: Record<'TRAY' | 'INDIVIDUAL', number> = { TRAY: 6000, INDIVIDUAL: 1500 };
+  const prices: Record<string, number> = { PARTY_TRAY: 6000, STANDARD: 1500, TOM_ONLY: 2000, BO_ONLY: 1800 };
 
   for (const spec of demo) {
     const customerId = await customersSvc.createCustomer(device, {
@@ -214,7 +214,7 @@ async function main() {
     if (spec.payRatio > 0) {
       order = await ordersSvc.getOrder(orderId);
       const total = order.items.reduce(
-        (sum, item) => sum + prices[item.productSku as 'TRAY' | 'INDIVIDUAL'],
+        (sum, item) => sum + (prices[item.productSku] ?? 0),
         0,
       );
       const cents = Math.round(total * spec.payRatio);

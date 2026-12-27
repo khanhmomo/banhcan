@@ -133,13 +133,13 @@ try {
     .first()
     .click();
   await page.getByLabel('Địa chỉ giao hàng').fill('1000 E2E Street, Houston, TX 77002');
-  await page.getByRole('button', { name: 'Thêm một Khay lớn' }).click();
-  await page.getByRole('button', { name: 'Thêm một Phần nhỏ' }).click();
-  await page.getByRole('button', { name: 'Phần 1', exact: true }).click();
-  await page.getByLabel('Ghi chú — phần 1').fill('NO SHRIMP — severe allergy');
+  await page.getByRole('button', { name: 'Thêm một Party Tray' }).click();
+  await page.getByRole('button', { name: 'Thêm một Standard' }).click();
+  await page.getByRole('button', { name: 'Sản phẩm 1', exact: true }).click();
+  await page.getByLabel('Ghi chú — sản phẩm 1').fill('NO SHRIMP — severe allergy');
   await page.getByRole('checkbox', { name: 'Dị ứng' }).first().check();
-  await page.getByRole('button', { name: 'Phần 2', exact: true }).click();
-  await page.getByLabel('Ghi chú — phần 2').fill('Extra green onion');
+  await page.getByRole('button', { name: 'Sản phẩm 2', exact: true }).click();
+  await page.getByLabel('Ghi chú — sản phẩm 2').fill('Extra green onion');
   await page.locator('button:visible', { hasText: 'Tạo đơn' }).first().click();
   await page.waitForURL(/\/orders\/[a-f\d]{24}/, { timeout: 60000 });
   check(/\/orders\/[a-f\d]{24}$/.test(new URL(page.url()).pathname), 'order detail page opened');
@@ -188,7 +188,7 @@ try {
     await page.getByText(/Chưa nhận ra địa chỉ/).isVisible(),
     'unresolved interpretation hint shown during entry',
   );
-  await page.getByRole('button', { name: 'Thêm một Phần nhỏ' }).click();
+  await page.getByRole('button', { name: 'Thêm một Standard' }).click();
   await page.locator('button:visible', { hasText: 'Tạo đơn' }).first().click();
   await page.waitForURL(/\/orders\/[a-f\d]{24}/, { timeout: 60000 });
   check(
@@ -256,7 +256,7 @@ try {
     .first()
     .click();
   await page.getByLabel('Địa chỉ giao hàng').fill('1000 E2E Street, Houston, TX 77002');
-  await page.getByRole('button', { name: 'Thêm một Phần nhỏ' }).click();
+  await page.getByRole('button', { name: 'Thêm một Standard' }).click();
   await page.locator('button:visible', { hasText: 'Tạo đơn' }).first().click();
   await page.waitForURL(/\/orders\/[a-f\d]{24}/, { timeout: 60000 });
   const deletionOrderUrl = page.url();
@@ -353,7 +353,7 @@ try {
     .getByRole('option', { name: /Nhà của Kha/ })
     .first()
     .click();
-  await page.getByRole('button', { name: 'Thêm một Khay lớn' }).click();
+  await page.getByRole('button', { name: 'Thêm một Party Tray' }).click();
   await page.locator('button:visible', { hasText: 'Tạo đơn' }).first().click();
   await page.waitForURL(/\/orders\/[a-f\d]{24}/, { timeout: 60000 });
   const tripOrderUrl = page.url();

@@ -54,7 +54,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   const payments = await listPaymentsForOrder(order._id);
   const totalCents = orderTotalCents(order);
   const paidCents = netPaymentCents(payments);
-  const subtotalCents = order.items.reduce((sum, item) => sum + item.unitPriceCents, 0);
+  const subtotalCents = order.items.reduce((sum, item) => sum + item.unitPriceCents * (item.quantity ?? 1), 0);
 
   return (
     <div>
@@ -240,8 +240,11 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                       <span className="text-xs text-muted-foreground tabular-nums">
                         {index + 1}
                       </span>
-                      <span className="text-sm font-medium">{item.productName}</span>
-                      {item.proteinOption !== 'regular' ? (
+                      <span className="text-sm font-medium">
+                        {(item.quantity ?? 1) > 1 ? `${item.quantity ?? 1}× ` : ''}
+                        {item.productName}
+                      </span>
+                      {item.proteinOption && item.proteinOption !== 'regular' ? (
                         <span className="text-xs text-muted-foreground">
                           {PROTEIN_LABELS[item.proteinOption]}
                         </span>
@@ -254,7 +257,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                         {kitchenStateLabel[item.kitchenState]}
                       </span>
                       <span className="text-sm font-medium tabular-nums">
-                        {formatCents(item.unitPriceCents)}
+                        {formatCents(item.unitPriceCents * (item.quantity ?? 1))}
                       </span>
                     </div>
                   </div>

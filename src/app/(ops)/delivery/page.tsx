@@ -12,6 +12,7 @@ import { getServerEnv } from '@/lib/env';
 import { formatCents } from '@/lib/money';
 import { formatPhone } from '@/lib/labels';
 import { cn } from '@/lib/utils';
+import { itemsSummaryText } from '@/lib/menu';
 import { vi } from '@/lib/vi';
 import { requireSession } from '@/server/session';
 import { resolveBusinessDateParam } from '@/server/business-date';
@@ -44,8 +45,7 @@ function toPlannerRow(row: Row): PlannerRow {
     unit: location?.unit,
     windowStart: row.order.requestedWindow?.startLocal,
     windowEnd: row.order.requestedWindow?.endLocal,
-    trays: row.order.items.filter((item) => item.productSku === 'TRAY').length,
-    individuals: row.order.items.filter((item) => item.productSku === 'INDIVIDUAL').length,
+    itemsText: itemsSummaryText(row.order.items),
     balanceCents: row.balanceCents,
     totalCents: row.totalCents,
     deliveryInstructions: row.order.deliveryInstructions,

@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { itemQuantity } from '@/lib/menu';
 import { ObjectId, type ClientSession, type Db } from 'mongodb';
 
 import { z } from 'zod';
@@ -92,36 +93,80 @@ async function resolveLocation(
 function buildItems(
   inputItems: Array<{
     itemId?: string;
-    productSku: 'TRAY' | 'INDIVIDUAL';
-    proteinOption: OrderItemDocument['proteinOption'];
+    productSku: OrderItemDocument['productSku'];
+    quantity: number;
+    customName?: string;
+    customPriceCents?: number;
+    proteinOption?: OrderItemDocument['proteinOption'];
     note: string;
     allergyFlag: boolean;
   }>,
-  products: Map<'TRAY' | 'INDIVIDUAL', ProductDocument>,
+  products: Map<string, ProductDocument>,
   existingItems: OrderItemDocument[] = [],
 ): OrderItemDocument[] {
   return inputItems.map((input) => {
-    const product = products.get(input.productSku);
-    if (!product) throw new ServiceError(`Product ${input.productSku} is not active`, 'validation');
     const existing = input.itemId
       ? existingItems.find((item) => item.itemId === input.itemId)
       : undefined;
+
+    if (input.productSku === 'CUSTOM') {
+      const name = input.customName ?? '';
+      const price = input.customPriceCents ?? 0;
+      const unchanged =
+        existing &&
+        existing.productSku === 'CUSTOM' &&
+        existing.productName === name &&
+        existing.unitPriceCents === price &&
+        itemQuantity(existing) === input.quantity &&
+        existing.note === input.note &&
+        existing.allergyFlag === input.allergyFlag;
+      return {
+        itemId: existing?.itemId ?? crypto.randomUUID(),
+        productSku: 'CUSTOM' as const,
+        productName: name,
+        unitPriceCents: price,
+        quantity: input.quantity,
+        note: input.note,
+        allergyFlag: input.allergyFlag,
+        kitchenState: unchanged ? existing.kitchenState : ('pending' as const),
+        preparedAt: unchanged ? existing.preparedAt : undefined,
+        preparedBy: unchanged ? existing.preparedBy : undefined,
+        packedAt: unchanged ? existing.packedAt : undefined,
+        packedBy: unchanged ? existing.packedBy : undefined,
+      };
+    }
+
+    const product = products.get(input.productSku);
     const unchanged =
       existing &&
       existing.productSku === input.productSku &&
       existing.proteinOption === input.proteinOption &&
+      itemQuantity(existing) === input.quantity &&
       existing.note === input.note &&
       existing.allergyFlag === input.allergyFlag;
 
+    // Unchanged legacy lines keep their snapshots even though their products
+    // are now inactive — editing an old order must never silently rewrite or
+    // reject its history. Lines whose product is inactive always keep their
+    // snapshot as long as the sku itself is unchanged (notes, allergy flags,
+    // and quantities may still be edited); brand-new lines always require an
+    // active catalog product.
+    const legacySnapshot =
+      !product?.active && existing && existing.productSku === input.productSku;
+    if (!unchanged && !legacySnapshot && (!product || !product.active)) {
+      throw new ServiceError(`Product ${input.productSku} is not active`, 'validation');
+    }
+
     return {
       itemId: existing?.itemId ?? crypto.randomUUID(),
-      productSku: product.sku,
-      productName: unchanged ? existing.productName : product.name,
-      unitPriceCents: unchanged ? existing.unitPriceCents : product.defaultPriceCents,
-      proteinOption: input.proteinOption,
+      productSku: input.productSku,
+      productName: unchanged || legacySnapshot ? existing.productName : product!.name,
+      unitPriceCents: unchanged || legacySnapshot ? existing.unitPriceCents : product!.defaultPriceCents,
+      quantity: input.quantity,
+      ...(input.proteinOption ? { proteinOption: input.proteinOption } : {}),
       note: input.note,
       allergyFlag: input.allergyFlag,
-      kitchenState: unchanged ? existing.kitchenState : 'pending',
+      kitchenState: unchanged ? existing.kitchenState : ('pending' as const),
       preparedAt: unchanged ? existing.preparedAt : undefined,
       preparedBy: unchanged ? existing.preparedBy : undefined,
       packedAt: unchanged ? existing.packedAt : undefined,

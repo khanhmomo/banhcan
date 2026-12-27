@@ -53,8 +53,11 @@ export type StopOrderData = {
   unit?: string;
   deliveryInstructions: string;
   itemsSummary: {
-    trays: number;
-    individuals: number;
+    lines?: Array<{ name: string; quantity: number }>;
+    unitCount?: number;
+    // Legacy trip snapshots carry aggregate counts instead of lines.
+    trays?: number;
+    individuals?: number;
     allergyNotes: string[];
     customNotes: string[];
   };
@@ -453,7 +456,10 @@ function StopPanel({
   const pendingOrders = stopPending(stop);
   const resolvedCount = stop.orders.length - pendingOrders.length;
   const totalPortions = stop.orders.reduce(
-    (sum, order) => sum + order.itemsSummary.trays + order.itemsSummary.individuals,
+    (sum, order) =>
+      sum +
+      (order.itemsSummary.unitCount ??
+        (order.itemsSummary.trays ?? 0) + (order.itemsSummary.individuals ?? 0)),
     0,
   );
   const allergyCount = pendingOrders.reduce(
@@ -650,9 +656,18 @@ function OrderCard({
 
       {/* items + notes */}
       <p className="mt-1 text-xs text-foreground">
-        {order.itemsSummary.trays > 0 ? `${order.itemsSummary.trays} khay` : ''}
-        {order.itemsSummary.trays > 0 && order.itemsSummary.individuals > 0 ? ' · ' : ''}
-        {order.itemsSummary.individuals > 0 ? `${order.itemsSummary.individuals} phần` : ''}
+        {order.itemsSummary.lines
+          ? order.itemsSummary.lines
+              .map((line) => (line.quantity > 1 ? `${line.quantity}× ${line.name}` : line.name))
+              .join(' · ')
+          : [
+              (order.itemsSummary.trays ?? 0) > 0 ? `${order.itemsSummary.trays} khay` : '',
+              (order.itemsSummary.individuals ?? 0) > 0
+                ? `${order.itemsSummary.individuals} phần`
+                : '',
+            ]
+              .filter(Boolean)
+              .join(' · ')}
       </p>
       {order.itemsSummary.allergyNotes.length > 0 ? (
         <p className="mt-0.5 text-xs font-semibold text-destructive">

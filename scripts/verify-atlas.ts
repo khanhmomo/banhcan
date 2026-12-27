@@ -153,13 +153,13 @@ async function main() {
     customerNotes: '',
     items: [
       {
-        productSku: 'TRAY' as const,
+        productSku: 'PARTY_TRAY' as const,
         proteinOption: 'no_shrimp' as const,
         note: 'No shrimp',
         allergyFlag: true,
       },
       {
-        productSku: 'INDIVIDUAL' as const,
+        productSku: 'STANDARD' as const,
         proteinOption: 'regular' as const,
         note: '',
         allergyFlag: false,

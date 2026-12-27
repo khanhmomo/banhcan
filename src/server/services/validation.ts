@@ -49,13 +49,31 @@ export const updateCustomerInputSchema = customerInputSchema.extend({
   expectedVersion: z.number().int().min(1),
 });
 
-export const orderItemInputSchema = z.object({
-  itemId: z.string().max(80).optional(),
-  productSku: z.enum(['TRAY', 'INDIVIDUAL']),
-  proteinOption: z.enum(['regular', 'beef_only', 'no_shrimp', 'custom']),
-  note: z.string().trim().max(500).default(''),
-  allergyFlag: z.boolean().default(false),
-});
+export const orderItemInputSchema = z
+  .object({
+    itemId: z.string().max(80).optional(),
+    productSku: z.enum(['STANDARD', 'TOM_ONLY', 'BO_ONLY', 'PARTY_TRAY', 'CUSTOM', 'TRAY', 'INDIVIDUAL']),
+    quantity: z.number().int().min(1).max(500).default(1),
+    // Required for CUSTOM lines — the name/price snapshot comes from user
+    // input and never enters the product catalog. Ignored otherwise.
+    customName: z.string().trim().max(120).optional(),
+    customPriceCents: centsSchema.optional(),
+    // Legacy per-portion customization, round-tripped only for historical
+    // items; modern menu products have fixed compositions.
+    proteinOption: z.enum(['regular', 'beef_only', 'no_shrimp', 'custom']).optional(),
+    note: z.string().trim().max(500).default(''),
+    allergyFlag: z.boolean().default(false),
+  })
+  .superRefine((value, context) => {
+    if (value.productSku === 'CUSTOM') {
+      if (!value.customName) {
+        context.addIssue({ code: 'custom', path: ['customName'], message: 'Custom items require a name' });
+      }
+      if (value.customPriceCents === undefined) {
+        context.addIssue({ code: 'custom', path: ['customPriceCents'], message: 'Custom items require a unit price' });
+      }
+    }
+  });
 
 const localTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 

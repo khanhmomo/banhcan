@@ -20,7 +20,8 @@ export type KitchenUnit = {
   itemId: string;
   index: number;
   productName: string;
-  proteinOption: string;
+  quantity: number;
+  proteinOption?: string;
   note: string;
   allergyFlag: boolean;
   kitchenState: 'pending' | 'prepared' | 'packed';
@@ -201,11 +202,12 @@ export function KitchenBoard({ units }: { units: KitchenUnit[] }) {
                                   : 'text-foreground',
                               )}
                             >
+                              {unit.quantity > 1 ? `${unit.quantity}× ` : ''}
                               {unit.productName}
                             </span>
-                            {unit.proteinOption !== 'regular' ? (
+                            {unit.proteinOption && unit.proteinOption !== 'regular' ? (
                               <span className="text-xs text-muted-foreground">
-                                {PROTEIN_LABELS[unit.proteinOption]}
+                                {PROTEIN_LABELS[unit.proteinOption as keyof typeof PROTEIN_LABELS]}
                               </span>
                             ) : null}
                             {unit.kitchenState === 'prepared' ? (

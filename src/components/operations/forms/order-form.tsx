@@ -32,8 +32,16 @@ import { Input } from '@/components/ui/input';
 type ItemDraft = {
   key: string;
   itemId?: string;
-  productSku: 'TRAY' | 'INDIVIDUAL';
-  proteinOption: 'regular' | 'beef_only' | 'no_shrimp' | 'custom';
+  productSku: 'STANDARD' | 'TOM_ONLY' | 'BO_ONLY' | 'PARTY_TRAY' | 'CUSTOM' | 'TRAY' | 'INDIVIDUAL';
+  quantity: number;
+  /** Snapshot or catalog unit price — display and subtotal only; the server
+   * re-resolves authoritative prices on save. */
+  unitPriceCents: number;
+  /** Existing line's snapshotted name — display fallback for legacy items
+   * whose skus are no longer in the active catalog. */
+  snapshotName?: string;
+  customName?: string;
+  proteinOption?: 'regular' | 'beef_only' | 'no_shrimp' | 'custom';
   note: string;
   allergyFlag: boolean;
 };
@@ -47,9 +55,6 @@ function dollarsToCents(value: string) {
 function centsToDollars(cents: number) {
   return cents ? (cents / 100).toFixed(2) : '';
 }
-
-const selectClass =
-  'h-10 w-full rounded-md border border-input bg-card px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25';
 
 type PersistedState = {
   customerMode: 'existing' | 'new';
@@ -107,6 +112,10 @@ export function OrderForm({
       key: item.itemId,
       itemId: item.itemId,
       productSku: item.productSku,
+      quantity: item.quantity,
+      unitPriceCents: item.unitPriceCents,
+      snapshotName: item.productName,
+      customName: item.productSku === 'CUSTOM' ? item.productName : undefined,
       proteinOption: item.proteinOption,
       note: item.note,
       allergyFlag: item.allergyFlag,
@@ -303,52 +312,69 @@ export function OrderForm({
 
   const displayedCustomers = search.trim() ? results : initialCustomers;
 
-  function priceFor(sku: 'TRAY' | 'INDIVIDUAL') {
+  function catalogPrice(sku: string) {
     return products.find((product) => product.sku === sku)?.priceCents ?? 0;
   }
 
-  const subtotal = items.reduce((sum, item) => sum + priceFor(item.productSku), 0);
-  const total = Math.max(subtotal + dollarsToCents(fee) - dollarsToCents(discount), 0);
-  const trayCount = items.filter((item) => item.productSku === 'TRAY').length;
-  const individualCount = items.filter((item) => item.productSku === 'INDIVIDUAL').length;
-  const customizedCount = items.filter(
-    (item) => item.proteinOption !== 'regular' || item.note.trim() || item.allergyFlag,
-  ).length;
-
-  function makeItem(productSku: 'TRAY' | 'INDIVIDUAL'): ItemDraft {
-    return {
-      key: crypto.randomUUID(),
-      productSku,
-      proteinOption: 'regular',
-      note: '',
-      allergyFlag: false,
-    };
+  function lineCents(item: ItemDraft) {
+    const unit =
+      item.productSku === 'CUSTOM'
+        ? item.unitPriceCents
+        : catalogPrice(item.productSku) || item.unitPriceCents;
+    return unit * item.quantity;
   }
 
-  function stepQuantity(productSku: 'TRAY' | 'INDIVIDUAL', delta: number) {
+  const subtotal = items.reduce((sum, item) => sum + lineCents(item), 0);
+  const total = Math.max(subtotal + dollarsToCents(fee) - dollarsToCents(discount), 0);
+  const unitCount = items.reduce((sum, item) => sum + item.quantity, 0);
+  const customizedCount = items.filter((item) => item.note.trim() || item.allergyFlag).length;
+
+  function quantityOf(productSku: string) {
+    return items.find((item) => item.productSku === productSku)?.quantity ?? 0;
+  }
+
+  // One line per catalog product: the stepper adjusts that line's quantity,
+  // creating it on first use and removing it when it returns to zero.
+  function stepQuantity(product: ProductDto, delta: number) {
     setItems((current) => {
-      if (delta > 0) {
-        const item = makeItem(productSku);
-        // Insert after the last item of the same sku to keep portions grouped.
-        const lastIndex = current.map((entry) => entry.productSku).lastIndexOf(productSku);
-        const next = [...current];
-        next.splice(lastIndex + 1, 0, item);
-        return next;
+      const existing = current.find((item) => item.productSku === product.sku);
+      if (!existing) {
+        if (delta <= 0) return current;
+        return [
+          ...current,
+          {
+            key: crypto.randomUUID(),
+            productSku: product.sku as ItemDraft['productSku'],
+            quantity: 1,
+            unitPriceCents: product.priceCents,
+            note: '',
+            allergyFlag: false,
+          },
+        ];
       }
-      // Remove the last non-customized portion of this sku, else the last one.
-      const indexes = current
-        .map((entry, index) => ({ entry, index }))
-        .filter(({ entry }) => entry.productSku === productSku);
-      if (!indexes.length) return current;
-      const plain = [...indexes]
-        .reverse()
-        .find(
-          ({ entry }) =>
-            entry.proteinOption === 'regular' && !entry.note.trim() && !entry.allergyFlag,
-        );
-      const target = (plain ?? indexes[indexes.length - 1]).index;
-      return current.filter((_, index) => index !== target);
+      const nextQuantity = existing.quantity + delta;
+      if (nextQuantity <= 0) return current.filter((item) => item.key !== existing.key);
+      return current.map((item) =>
+        item.key === existing.key ? { ...item, quantity: nextQuantity } : item,
+      );
     });
+  }
+
+  function addCustomItem() {
+    const key = crypto.randomUUID();
+    setItems((current) => [
+      ...current,
+      {
+        key,
+        productSku: 'CUSTOM',
+        quantity: 1,
+        unitPriceCents: 0,
+        customName: '',
+        note: '',
+        allergyFlag: false,
+      },
+    ]);
+    setExpandedPortion(key);
   }
 
   function updateItem(key: string, patch: Partial<ItemDraft>) {
@@ -396,6 +422,9 @@ export function OrderForm({
         items: items.map((item) => ({
           itemId: item.itemId,
           productSku: item.productSku,
+          quantity: item.quantity,
+          customName: item.productSku === 'CUSTOM' ? item.customName?.trim() : undefined,
+          customPriceCents: item.productSku === 'CUSTOM' ? item.unitPriceCents : undefined,
           proteinOption: item.proteinOption,
           note: item.note,
           allergyFlag: item.allergyFlag,
@@ -473,16 +502,11 @@ export function OrderForm({
     }
   }
 
-  const trayPrice = priceFor('TRAY');
-  const individualPrice = priceFor('INDIVIDUAL');
-
   const summaryContent = (
     <>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-1.5 text-sm">
         <div className="flex justify-between text-muted-foreground">
-          <span>
-            {trayCount} khay · {individualCount} phần
-          </span>
+          <span>{unitCount} sản phẩm</span>
           <span className="tabular-nums">{formatCents(subtotal)}</span>
         </div>
         <div className="flex items-center justify-between gap-2">
@@ -668,76 +692,82 @@ export function OrderForm({
             </section>
           ) : null}
 
-          {/* Portions */}
+          {/* Products */}
           <section className="rounded-lg border border-border bg-card">
             <header className="flex items-center justify-between border-b border-border px-4 py-2.5">
-              <h2 className="text-sm font-semibold">{vi.orderForm.portionsSection}</h2>
+              <h2 className="text-sm font-semibold">Sản phẩm</h2>
               {items.length ? (
                 <span className="text-xs text-muted-foreground">
-                  {items.length} phần
-                  {customizedCount ? ` · ${customizedCount} tùy chỉnh` : ''}
+                  {unitCount} sản phẩm
+                  {customizedCount ? ` · ${customizedCount} ghi chú` : ''}
                 </span>
               ) : null}
             </header>
             <div className="px-4 py-3">
-              <div className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2">
-                {(
-                  [
-                    { sku: 'TRAY', name: vi.orderForm.tray, price: trayPrice, count: trayCount },
-                    {
-                      sku: 'INDIVIDUAL',
-                      name: vi.orderForm.individual,
-                      price: individualPrice,
-                      count: individualCount,
-                    },
-                  ] as const
-                ).map((product) => (
-                  <div
-                    key={product.sku}
-                    className="flex items-center justify-between gap-2 rounded-md border border-border px-3 py-2"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">{product.name}</p>
-                      <p className="text-xs text-muted-foreground tabular-nums">
-                        {formatCents(product.price)}
-                      </p>
+              <div className="grid grid-cols-2 gap-2">
+                {products.map((product) => {
+                  const count = quantityOf(product.sku);
+                  return (
+                    <div
+                      key={product.sku}
+                      className="flex flex-col justify-between gap-1.5 rounded-md border border-border px-3 py-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium">{product.name}</p>
+                        <p className="text-xs text-muted-foreground tabular-nums">
+                          {formatCents(product.priceCents)}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1 self-end">
+                        <button
+                          type="button"
+                          aria-label={`Bớt một ${product.name}`}
+                          disabled={!count}
+                          onClick={() => stepQuantity(product, -1)}
+                          className="flex size-9 items-center justify-center rounded-md border border-input text-foreground transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-30"
+                        >
+                          <Minus className="size-4" aria-hidden />
+                        </button>
+                        <span
+                          className="w-7 text-center text-sm font-semibold tabular-nums"
+                          aria-live="polite"
+                        >
+                          {count}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Thêm một ${product.name}`}
+                          onClick={() => stepQuantity(product, 1)}
+                          className="flex size-9 items-center justify-center rounded-md bg-primary text-primary-foreground transition-colors outline-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <Plus className="size-4" aria-hidden />
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        aria-label={`Bớt một ${product.name}`}
-                        disabled={!product.count}
-                        onClick={() => stepQuantity(product.sku, -1)}
-                        className="flex size-9 items-center justify-center rounded-md border border-input text-foreground transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-30"
-                      >
-                        <Minus className="size-4" aria-hidden />
-                      </button>
-                      <span
-                        className="w-7 text-center text-sm font-semibold tabular-nums"
-                        aria-live="polite"
-                      >
-                        {product.count}
-                      </span>
-                      <button
-                        type="button"
-                        aria-label={`Thêm một ${product.name}`}
-                        onClick={() => stepQuantity(product.sku, 1)}
-                        className="flex size-9 items-center justify-center rounded-md bg-primary text-primary-foreground transition-colors outline-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <Plus className="size-4" aria-hidden />
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
+
+              <button
+                type="button"
+                onClick={addCustomItem}
+                className="mt-2 flex h-9 w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-input text-xs font-medium text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Plus className="size-3.5" aria-hidden />
+                Thêm sản phẩm khác
+              </button>
 
               {items.length ? (
                 <ul className="mt-3 divide-y divide-border/60 border-t border-border">
                   {items.map((item, index) => {
-                    const customized = Boolean(
-                      item.proteinOption !== 'regular' || item.note.trim() || item.allergyFlag,
-                    );
-                    const expanded = expandedPortion === item.key || customized;
+                    const isCustom = item.productSku === 'CUSTOM';
+                    const expanded = expandedPortion === item.key || isCustom;
+                    const displayName = isCustom
+                      ? item.customName?.trim() || 'Sản phẩm khác'
+                      : (products.find((product) => product.sku === item.productSku)?.name ??
+                        item.snapshotName ??
+                        item.customName ??
+                        item.productSku);
                     return (
                       <li key={item.key} className="py-2">
                         <div className="flex items-center gap-2">
@@ -749,15 +779,13 @@ export function OrderForm({
                               )
                             }
                             aria-expanded={expanded}
-                            aria-label={`${vi.orderForm.portion} ${index + 1}`}
+                            aria-label={`Sản phẩm ${index + 1}`}
                             className="flex min-w-0 flex-1 items-center gap-2 rounded-sm py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
-                            <span className="w-5 shrink-0 text-xs text-muted-foreground tabular-nums">
-                              {index + 1}
+                            <span className="w-8 shrink-0 text-xs font-semibold text-muted-foreground tabular-nums">
+                              {item.quantity}×
                             </span>
-                            <span className="shrink-0 text-sm font-medium">
-                              {item.productSku === 'TRAY' ? 'Khay' : 'Phần'}
-                            </span>
+                            <span className="shrink-0 text-sm font-medium">{displayName}</span>
                             <span
                               className={cn(
                                 'min-w-0 flex-1 basis-0 truncate text-xs',
@@ -767,17 +795,19 @@ export function OrderForm({
                               )}
                             >
                               {item.allergyFlag ? `${vi.orderForm.allergy} — ` : ''}
-                              {item.proteinOption !== 'regular'
+                              {item.proteinOption && item.proteinOption !== 'regular'
                                 ? PROTEIN_LABELS[item.proteinOption]
                                 : ''}
                               {item.note
-                                ? `${item.proteinOption !== 'regular' ? ' · ' : ''}${item.note}`
+                                ? `${item.proteinOption && item.proteinOption !== 'regular' ? ' · ' : ''}${item.note}`
                                 : ''}
-                              {!customized ? vi.orderForm.regular : ''}
+                            </span>
+                            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                              {formatCents(lineCents(item))}
                             </span>
                             <ChevronDown
                               className={cn(
-                                'ml-auto size-3.5 shrink-0 text-muted-foreground transition-transform',
+                                'size-3.5 shrink-0 text-muted-foreground transition-transform',
                                 expanded && 'rotate-180',
                               )}
                               aria-hidden
@@ -797,24 +827,66 @@ export function OrderForm({
                           </button>
                         </div>
                         {expanded ? (
-                          <div className="mt-2 grid grid-cols-[minmax(0,1fr)] gap-2 pl-7">
+                          <div className="mt-2 grid grid-cols-[minmax(0,1fr)] gap-2 pl-10">
+                            {isCustom ? (
+                              <>
+                                <div className="flex items-center gap-2">
+                                  <Input
+                                    value={item.customName ?? ''}
+                                    onChange={(event) =>
+                                      updateItem(item.key, { customName: event.target.value })
+                                    }
+                                    aria-label="Tên sản phẩm khác"
+                                    placeholder="Tên sản phẩm"
+                                    className="h-9 flex-1 text-sm"
+                                  />
+                                  <div className="relative w-24 shrink-0">
+                                    <span className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-xs text-muted-foreground">
+                                      $
+                                    </span>
+                                    <Input
+                                      value={centsToDollars(item.unitPriceCents)}
+                                      onChange={(event) =>
+                                        updateItem(item.key, {
+                                          unitPriceCents: dollarsToCents(event.target.value),
+                                        })
+                                      }
+                                      aria-label="Đơn giá"
+                                      inputMode="decimal"
+                                      placeholder="0.00"
+                                      className="h-9 pl-5 text-right tabular-nums"
+                                    />
+                                  </div>
+                                  <div className="flex shrink-0 items-center gap-1">
+                                    <button
+                                      type="button"
+                                      aria-label="Bớt một"
+                                      disabled={item.quantity <= 1}
+                                      onClick={() =>
+                                        updateItem(item.key, { quantity: item.quantity - 1 })
+                                      }
+                                      className="flex size-9 items-center justify-center rounded-md border border-input outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-30"
+                                    >
+                                      <Minus className="size-4" aria-hidden />
+                                    </button>
+                                    <span className="w-6 text-center text-sm font-semibold tabular-nums">
+                                      {item.quantity}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      aria-label="Thêm một"
+                                      onClick={() =>
+                                        updateItem(item.key, { quantity: item.quantity + 1 })
+                                      }
+                                      className="flex size-9 items-center justify-center rounded-md border border-input outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                                    >
+                                      <Plus className="size-4" aria-hidden />
+                                    </button>
+                                  </div>
+                                </div>
+                              </>
+                            ) : null}
                             <div className="flex flex-wrap items-center gap-2">
-                              <select
-                                value={item.proteinOption}
-                                onChange={(event) =>
-                                  updateItem(item.key, {
-                                    proteinOption: event.target.value as ItemDraft['proteinOption'],
-                                  })
-                                }
-                                aria-label={`${vi.orderForm.protein} — phần ${index + 1}`}
-                                className={cn(selectClass, 'h-9 w-auto min-w-36 text-xs')}
-                              >
-                                {Object.entries(PROTEIN_LABELS).map(([value, label]) => (
-                                  <option key={value} value={value}>
-                                    {label}
-                                  </option>
-                                ))}
-                              </select>
                               <label
                                 className={cn(
                                   'flex h-9 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors',
@@ -839,7 +911,7 @@ export function OrderForm({
                               onChange={(event) =>
                                 updateItem(item.key, { note: event.target.value })
                               }
-                              aria-label={`${vi.orderForm.instructions} — phần ${index + 1}`}
+                              aria-label={`${vi.orderForm.instructions} — sản phẩm ${index + 1}`}
                               placeholder={vi.orderForm.instructionsPlaceholder}
                               className="h-9 text-sm"
                             />
@@ -851,7 +923,7 @@ export function OrderForm({
                 </ul>
               ) : (
                 <p className="mt-3 text-xs text-muted-foreground">
-                  Dùng nút cộng/trừ ở trên để thêm khay và phần.
+                  Dùng nút cộng/trừ ở trên để thêm sản phẩm.
                 </p>
               )}
             </div>

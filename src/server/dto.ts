@@ -50,10 +50,11 @@ export function customerDto(customer: CustomerDocument): CustomerDto {
 
 export type OrderItemDto = {
   itemId: string;
-  productSku: 'TRAY' | 'INDIVIDUAL';
+  productSku: 'STANDARD' | 'TOM_ONLY' | 'BO_ONLY' | 'PARTY_TRAY' | 'CUSTOM' | 'TRAY' | 'INDIVIDUAL';
   productName: string;
   unitPriceCents: number;
-  proteinOption: 'regular' | 'beef_only' | 'no_shrimp' | 'custom';
+  quantity: number;
+  proteinOption?: 'regular' | 'beef_only' | 'no_shrimp' | 'custom';
   note: string;
   allergyFlag: boolean;
   kitchenState: 'pending' | 'prepared' | 'packed';
@@ -150,6 +151,7 @@ export function orderDto(order: OrderDocument): OrderDto {
       productSku: item.productSku,
       productName: item.productName,
       unitPriceCents: item.unitPriceCents,
+      quantity: item.quantity ?? 1,
       proteinOption: item.proteinOption,
       note: item.note,
       allergyFlag: item.allergyFlag,
@@ -192,7 +194,7 @@ export function paymentDto(payment: PaymentEventDocument): PaymentDto {
 }
 
 export type ProductDto = {
-  sku: 'TRAY' | 'INDIVIDUAL';
+  sku: 'STANDARD' | 'TOM_ONLY' | 'BO_ONLY' | 'PARTY_TRAY' | 'CUSTOM' | 'TRAY' | 'INDIVIDUAL';
   name: string;
   priceCents: number;
 };

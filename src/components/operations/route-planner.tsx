@@ -212,9 +212,11 @@ export function RoutePlanner({
           </div>
           <p className="text-xs text-muted-foreground">
             {vi.trips.stopsCount(proposal.stops.length)} · {proposal.totals.orderCount}{' '}
-            {vi.trips.ordersUnit} · {proposal.totals.trays}{' '}
-            {vi.trips.traysCount} · {proposal.totals.individuals} {vi.trips.portionsCount} ·{' '}
-            {vi.trips.collected} {formatCents(proposal.totals.collectedCents)}
+            {vi.trips.ordersUnit} ·{' '}
+            {proposal.totals.lines
+              .map((line) => (line.quantity > 1 ? `${line.quantity}× ${line.name}` : line.name))
+              .join(' · ')}{' '}
+            · {vi.trips.collected} {formatCents(proposal.totals.collectedCents)}
             {proposal.optimized ? ` · ${vi.trips.optimizedLabel}` : ''} · {vi.trips.stopServiceNote}
           </p>
 
@@ -269,11 +271,10 @@ export function RoutePlanner({
                           </span>
                         ) : null}
                         <span className="text-muted-foreground">
-                          {[
-                            order.trays ? `${order.trays} ${vi.trips.traysCount}` : '',
-                            order.individuals ? `${order.individuals} ${vi.trips.portionsCount}` : '',
-                          ]
-                            .filter(Boolean)
+                          {order.lines
+                            .map((line) =>
+                              line.quantity > 1 ? `${line.quantity}× ${line.name}` : line.name,
+                            )
                             .join(' · ')}
                         </span>
                         {order.unit ? (

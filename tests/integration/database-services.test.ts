@@ -43,13 +43,13 @@ function orderInput(creationIdempotencyKey = crypto.randomUUID()) {
     customerNotes: 'Test order',
     items: [
       {
-        productSku: 'TRAY' as const,
+        productSku: 'PARTY_TRAY' as const,
         proteinOption: 'no_shrimp' as const,
         note: 'NO SHRIMP',
         allergyFlag: true,
       },
       {
-        productSku: 'INDIVIDUAL' as const,
+        productSku: 'STANDARD' as const,
         proteinOption: 'regular' as const,
         note: 'Regular',
         allergyFlag: false,
@@ -108,8 +108,8 @@ before(async () => {
 
   const client = new services.MongoClient(process.env.MONGODB_URI);
   await client.connect();
-  await services.migrateDatabase(client.db(process.env.MONGODB_DB));
-  await services.migrateDatabase(client.db(process.env.MONGODB_DB));
+  await services.migrateDatabase(client.db(process.env.MONGODB_DB!));
+  await services.migrateDatabase(client.db(process.env.MONGODB_DB!));
   await client.close();
 });
 
@@ -403,7 +403,7 @@ async function orderWithBalance() {
     customerNotes: '',
     items: [
       {
-        productSku: 'TRAY' as const,
+        productSku: 'PARTY_TRAY' as const,
         proteinOption: 'regular' as const,
         note: '',
         allergyFlag: false,
@@ -559,4 +559,204 @@ test('reports: tips counted separately, total funds = receipts + tips', async ()
   assert.equal(report.tipsByMethod.zelle - before.tipsByMethod.zelle, 450);
   assert.equal(report.tipsByMethod.cash - before.tipsByMethod.cash, 150);
   assert.equal(report.receiptsByMethod.cash - before.receiptsByMethod.cash, total);
+});
+
+
+// ---------------------------------------------------------------------------
+// New menu: standard products, quantities, custom items
+// ---------------------------------------------------------------------------
+
+function menuOrderInput(items: unknown[], overrides: Record<string, unknown> = {}) {
+  return {
+    customerId,
+    creationIdempotencyKey: crypto.randomUUID(),
+    businessDate,
+    fulfillment: 'pickup' as const,
+    locationText: '',
+    unit: '',
+    deliveryInstructions: '',
+    customerNotes: '',
+    items,
+    feeCents: 0,
+    discountCents: 0,
+    ...overrides,
+  };
+}
+
+test('menu: all four standard products price correctly with quantities', async () => {
+  const id = await services.createOrder(deviceA, menuOrderInput([
+    { productSku: 'STANDARD', quantity: 2, note: '', allergyFlag: false },
+    { productSku: 'TOM_ONLY', quantity: 1, note: '', allergyFlag: false },
+    { productSku: 'BO_ONLY', quantity: 3, note: '', allergyFlag: false },
+    { productSku: 'PARTY_TRAY', quantity: 1, note: '', allergyFlag: false },
+  ]));
+  const order = await services.getOrder(id);
+  const byName = new Map(order.items.map((item) => [item.productName, item]));
+  assert.equal(byName.get('Standard')?.unitPriceCents, 1500);
+  assert.equal(byName.get('Tôm Only')?.unitPriceCents, 2000);
+  assert.equal(byName.get('Bò Only')?.unitPriceCents, 1800);
+  assert.equal(byName.get('Party Tray')?.unitPriceCents, 6000);
+  assert.equal(byName.get('BO_ONLY') ?? undefined, undefined);
+  // total = 2*1500 + 2000 + 3*1800 + 6000 = 3000+2000+5400+6000 = 16400
+  const row = await rowFor(id);
+  assert.equal(row.totalCents, 16400, 'quantity-aware line totals');
+  assert.equal(order.items.find((item) => item.productSku === 'BO_ONLY')?.quantity, 3);
+});
+
+test('menu: multiple custom items with names, prices, quantities', async () => {
+  const id = await services.createOrder(deviceA, menuOrderInput([
+    { productSku: 'STANDARD', quantity: 1, note: '', allergyFlag: false },
+    { productSku: 'CUSTOM', quantity: 2, customName: 'Thêm chả', customPriceCents: 500, note: 'í­\t thôi'.trim(), allergyFlag: false },
+    { productSku: 'CUSTOM', quantity: 1, customName: 'Nước sốt riêng', customPriceCents: 0, note: '', allergyFlag: true },
+  ]));
+  const order = await services.getOrder(id);
+  const customs = order.items.filter((item) => item.productSku === 'CUSTOM');
+  assert.equal(customs.length, 2);
+  assert.equal(customs[0]?.productName, 'Thêm chả');
+  // total = 1500 + 2*500 + 0 = 2500
+  const row = await rowFor(id);
+  assert.equal(row.totalCents, 2500);
+  assert.ok(customs[1]?.allergyFlag, 'custom allergy flag preserved');
+});
+
+test('menu: custom items require name and price', async () => {
+  await assert.rejects(
+    services.createOrder(deviceA, menuOrderInput([
+      { productSku: 'CUSTOM', quantity: 1, customPriceCents: 500, note: '', allergyFlag: false },
+    ])),
+    /name/,
+  );
+  await assert.rejects(
+    services.createOrder(deviceA, menuOrderInput([
+      { productSku: 'CUSTOM', quantity: 1, customName: 'X', note: '', allergyFlag: false },
+    ])),
+    /price/,
+  );
+});
+
+test('menu: editing custom items — quantity, price, removal', async () => {
+  const id = await services.createOrder(deviceA, menuOrderInput([
+    { productSku: 'CUSTOM', quantity: 1, customName: 'Topping A', customPriceCents: 300, note: '', allergyFlag: false },
+    { productSku: 'CUSTOM', quantity: 1, customName: 'Topping B', customPriceCents: 200, note: '', allergyFlag: false },
+  ]));
+  const order = await services.getOrder(id);
+  const [keep] = order.items;
+  // edit: change kept item qty+price, drop the other, add a standard line
+  await services.updateOrder(deviceA, id, {
+    ...menuOrderInput([
+      { itemId: keep!.itemId, productSku: 'CUSTOM', quantity: 3, customName: 'Topping A', customPriceCents: 350, note: '', allergyFlag: false },
+      { productSku: 'STANDARD', quantity: 1, note: '', allergyFlag: false },
+    ]),
+    expectedVersion: order.version,
+  });
+  const updated = await services.getOrder(id);
+  assert.equal(updated.items.length, 2, 'dropped item removed');
+  const kept = updated.items.find((item) => item.itemId === keep!.itemId);
+  assert.equal(kept?.quantity, 3);
+  assert.equal(kept?.unitPriceCents, 350);
+  // total = 3*350 + 1500 = 2550
+  const row = await rowFor(id);
+  assert.equal(row.totalCents, 2550);
+});
+
+test('menu: legacy TRAY/INDIVIDUAL skus rejected for new lines', async () => {
+  await assert.rejects(
+    services.createOrder(deviceA, menuOrderInput([
+      { productSku: 'TRAY', quantity: 1, note: '', allergyFlag: false },
+    ])),
+    /not active/,
+  );
+});
+
+test('menu: order edit round-trips legacy lines without rewriting history', async () => {
+  // simulate a legacy order by direct document manipulation: create with a
+  // standard product then rewrite the line as a legacy snapshot in-place
+  const id = await services.createOrder(deviceA, menuOrderInput([
+    { productSku: 'STANDARD', quantity: 1, note: '', allergyFlag: false },
+  ]));
+  const { MongoClient } = await import('mongodb');
+  const client = new MongoClient(process.env.MONGODB_URI!);
+  await client.connect();
+  const col = client.db(process.env.MONGODB_DB!).collection('orders');
+  const order = await services.getOrder(id);
+  const legacyItem = {
+    ...order.items[0],
+    productSku: 'TRAY',
+    productName: 'Khay lớn',
+    unitPriceCents: 6000,
+    proteinOption: 'no_shrimp',
+  };
+  delete legacyItem.quantity;
+  await col.updateOne({ _id: order._id }, { $set: { items: [legacyItem] } });
+  await client.close();
+
+  // editing notes must not rewrite the legacy snapshot or reject the inactive sku
+  const reloaded = await services.getOrder(id);
+  await services.updateOrder(deviceA, id, {
+    ...menuOrderInput([
+      { itemId: legacyItem.itemId, productSku: 'TRAY', quantity: 1, proteinOption: 'no_shrimp', note: 'legacy note', allergyFlag: false },
+    ]),
+    expectedVersion: reloaded.version,
+  });
+  const updated = await services.getOrder(id);
+  assert.equal(updated.items[0]?.productName, 'Khay lớn', 'legacy name preserved');
+  assert.equal(updated.items[0]?.unitPriceCents, 6000, 'legacy price preserved');
+});
+
+test('menu: price changes never alter historical order totals', async () => {
+  const id = await services.createOrder(deviceA, menuOrderInput([
+    { productSku: 'STANDARD', quantity: 2, note: '', allergyFlag: false },
+  ]));
+  const before = await rowFor(id);
+  assert.equal(before.totalCents, 3000);
+
+  const { MongoClient } = await import('mongodb');
+  const client = new MongoClient(process.env.MONGODB_URI!);
+  await client.connect();
+  await client.db(process.env.MONGODB_DB!).collection('products').updateOne(
+    { sku: 'STANDARD' },
+    { $set: { defaultPriceCents: 1700 } },
+  );
+  await client.close();
+
+  const after = await rowFor(id);
+  assert.equal(after.totalCents, 3000, 'historical order immune to price change');
+
+  // new orders use the new price
+  const id2 = await services.createOrder(deviceA, menuOrderInput([
+    { productSku: 'STANDARD', quantity: 1, note: '', allergyFlag: false },
+  ]));
+  const row2 = await rowFor(id2);
+  assert.equal(row2.totalCents, 1700, 'new orders snapshot the new price');
+
+  // restore catalog price for other tests
+  const client2 = new MongoClient(process.env.MONGODB_URI!);
+  await client2.connect();
+  await client2.db(process.env.MONGODB_DB!).collection('products').updateOne(
+    { sku: 'STANDARD' },
+    { $set: { defaultPriceCents: 1500 } },
+  );
+  await client2.close();
+});
+
+test('menu: reports product breakdown includes custom items and quantities', async () => {
+  const { businessDate: todayBiz } = await import('../../src/domain/operations.ts');
+  const reportDate = todayBiz(new Date().toISOString());
+  const before = await services.dailyReport(reportDate);
+  const beforeStandard = before.productBreakdown.find((entry) => entry.name === 'Standard')?.quantity ?? 0;
+
+  const id = await services.createOrder(deviceA, menuOrderInput(
+    [
+      { productSku: 'STANDARD', quantity: 2, note: '', allergyFlag: false },
+      { productSku: 'CUSTOM', quantity: 1, customName: 'Bánh thêm', customPriceCents: 800, note: '', allergyFlag: false },
+    ],
+    { businessDate: reportDate },
+  ));
+  assert.ok(id);
+  const report = await services.dailyReport(reportDate);
+  const standard = report.productBreakdown.find((entry) => entry.name === 'Standard');
+  assert.equal((standard?.quantity ?? 0) - beforeStandard, 2, 'quantity aggregated');
+  const custom = report.productBreakdown.find((entry) => entry.name === 'Bánh thêm');
+  assert.ok(custom, 'custom item appears under its own name');
+  assert.equal(custom?.salesCents, 800);
 });

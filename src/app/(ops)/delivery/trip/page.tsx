@@ -48,6 +48,7 @@ export default async function ActiveTripPage() {
   const paidByOrder = new Map<string, number>();
   for (const id of orderIds) paidByOrder.set(id.toString(), 0);
   for (const event of payments) {
+    if (event.kind === 'tip' || event.kind === 'tip_reversal') continue;
     const key = event.orderId.toString();
     paidByOrder.set(
       key,
@@ -60,7 +61,7 @@ export default async function ActiveTripPage() {
     itemsByOrder.set(
       order._id.toString(),
       order.items.map((item) => ({
-        name: item.productName,
+        name: (item.quantity ?? 1) > 1 ? `${item.quantity ?? 1}× ${item.productName}` : item.productName,
         note: item.note,
         allergy: item.allergyFlag,
       })),

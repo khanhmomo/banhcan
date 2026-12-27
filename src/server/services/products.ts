@@ -10,7 +10,9 @@ import { centsSchema } from '@/server/services/validation';
 export async function listActiveProducts() {
   return (await getDb())
     .collection<ProductDocument>('products')
-    .find({ active: true })
+    // Legacy skus are never part of the active catalog regardless of their
+    // stored flag — they exist only so historical orders keep rendering.
+    .find({ active: true, sku: { $nin: ['TRAY', 'INDIVIDUAL'] } })
     .sort({ defaultPriceCents: -1 })
     .toArray();
 }

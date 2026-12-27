@@ -24,13 +24,25 @@ export type CustomerDocument = {
   deletedBy?: string;
 };
 
-export type ProductSku = 'TRAY' | 'INDIVIDUAL';
+// Active menu products use stable sku identifiers. CUSTOM marks ad-hoc
+// order lines whose name/price snapshot comes from user input, never the
+// catalog. TRAY/INDIVIDUAL are legacy skus: they remain purely so historical
+// orders keep rendering correctly — no new order may use them.
+export type ProductSku =
+  | 'STANDARD'
+  | 'TOM_ONLY'
+  | 'BO_ONLY'
+  | 'PARTY_TRAY'
+  | 'CUSTOM'
+  | 'TRAY'
+  | 'INDIVIDUAL';
 
 export type ProductDocument = {
   _id: ObjectId;
   sku: ProductSku;
   name: string;
   defaultPriceCents: number;
+  description?: string;
   active: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -52,7 +64,13 @@ export type OrderItemDocument = {
   productSku: ProductSku;
   productName: string;
   unitPriceCents: number;
-  proteinOption: ProteinOption;
+  // Line quantity. Optional in the type because legacy documents predate the
+  // field — always read through itemQuantity(), never directly.
+  quantity?: number;
+  // Legacy per-portion protein customization. New menu products have fixed
+  // compositions, so this is absent on modern items; kept optional purely for
+  // historical rendering.
+  proteinOption?: ProteinOption;
   note: string;
   allergyFlag: boolean;
   kitchenState: KitchenState;
@@ -211,8 +229,13 @@ export type TripStopOrder = {
   unit?: string;
   deliveryInstructions: string;
   itemsSummary: {
-    trays: number;
-    individuals: number;
+    // New trips store per-product lines; legacy trips store trays/individuals
+    // counts. Both optional shapes are immutable history — readers must
+    // tolerate either.
+    lines?: Array<{ name: string; quantity: number }>;
+    unitCount?: number;
+    trays?: number;
+    individuals?: number;
     allergyNotes: string[];
     customNotes: string[];
   };

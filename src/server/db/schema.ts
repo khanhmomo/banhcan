@@ -47,9 +47,12 @@ export const collectionValidators: Record<string, Validator> = {
       bsonType: 'object',
       required: ['sku', 'name', 'defaultPriceCents', 'active', 'createdAt', 'updatedAt'],
       properties: {
-        sku: { enum: ['TRAY', 'INDIVIDUAL'] },
+        sku: {
+          enum: ['STANDARD', 'TOM_ONLY', 'BO_ONLY', 'PARTY_TRAY', 'CUSTOM', 'TRAY', 'INDIVIDUAL'],
+        },
         name: { bsonType: 'string' },
         defaultPriceCents: { bsonType: 'int', minimum: 0 },
+        description: { bsonType: 'string' },
         active: { bsonType: 'bool' },
         createdAt: { bsonType: 'date' },
         updatedAt: { bsonType: 'date' },
@@ -143,16 +146,18 @@ export const collectionValidators: Record<string, Validator> = {
               'productSku',
               'productName',
               'unitPriceCents',
-              'proteinOption',
               'note',
               'allergyFlag',
               'kitchenState',
             ],
             properties: {
               itemId: { bsonType: 'string' },
-              productSku: { enum: ['TRAY', 'INDIVIDUAL'] },
+              productSku: {
+                enum: ['STANDARD', 'TOM_ONLY', 'BO_ONLY', 'PARTY_TRAY', 'CUSTOM', 'TRAY', 'INDIVIDUAL'],
+              },
               productName: { bsonType: 'string' },
               unitPriceCents: { bsonType: 'int', minimum: 0 },
+              quantity: { bsonType: 'int', minimum: 1 },
               proteinOption: { enum: ['regular', 'beef_only', 'no_shrimp', 'custom'] },
               note: { bsonType: 'string' },
               allergyFlag: { bsonType: 'bool' },
@@ -408,57 +413,25 @@ export async function migrateDatabase(db: Db) {
     .collection('trips')
     .updateMany({ isTest: { $exists: true } }, { $unset: { isTest: '' } });
 
-  // Data migration: localize legacy English product names. The product catalog
-  // is seeded in Vietnamese, but early databases stored English names — and
-  // order items snapshot the product name at creation time. Update both the
-  // catalog and historical snapshots so all system-generated text renders in
-  // Vietnamese. Customer-entered notes are never touched: only exact product
-  // name matches are replaced. Idempotent.
-  const LEGACY_PRODUCT_NAMES: Record<string, string> = {
-    'Party Tray': 'Khay lớn',
-    'Individual Portion': 'Phần nhỏ',
+  // Data migration: localize legacy English product names. The legacy catalog
+  // used English names — and order items snapshot the product name at creation
+  // time. This rename is strictly scoped to legacy TRAY/INDIVIDUAL data: the
+  // modern menu legitimately names a product "Party Tray", so an unscoped
+  // rewrite would corrupt it. Production data was converted when this first
+  // shipped; the scoping keeps it safe to run forever. Idempotent.
+  const LEGACY_PRODUCT_NAMES: Record<string, { localized: string; sku: string }> = {
+    'Party Tray': { localized: 'Khay lớn', sku: 'TRAY' },
+    'Individual Portion': { localized: 'Phần nhỏ', sku: 'INDIVIDUAL' },
   };
-  for (const [legacy, localized] of Object.entries(LEGACY_PRODUCT_NAMES)) {
-    await db.collection('products').updateMany({ name: legacy }, { $set: { name: localized } });
+  for (const [legacy, { localized, sku }] of Object.entries(LEGACY_PRODUCT_NAMES)) {
     await db
-      .collection('orders')
-      .updateMany(
-        { 'items.productName': legacy },
-        { $set: { 'items.$[item].productName': localized } },
-        { arrayFilters: [{ 'item.productName': legacy }] } as never,
-      );
-    // Trip stops snapshot rendered notes that embed the product name.
-    for (const field of ['stops.allergyNotes', 'stops.customNotes']) {
-      const tripsWithLegacy = await db
-        .collection('trips')
-        .find({ [field]: legacy })
-        .toArray();
-      for (const trip of tripsWithLegacy) {
-        let changed = false;
-        const stops = (trip.stops ?? []).map((stop: Record<string, unknown>) => {
-          const next = { ...stop };
-          for (const key of ['allergyNotes', 'customNotes']) {
-            if (Array.isArray(next[key])) {
-              const replaced = (next[key] as string[]).map((entry) =>
-                entry === legacy
-                  ? localized
-                  : entry.startsWith(`${legacy}: `)
-                    ? `${localized}: ${entry.slice(legacy.length + 2)}`
-                    : entry,
-              );
-              if (replaced.some((entry, i) => entry !== (next[key] as string[])[i])) {
-                next[key] = replaced;
-                changed = true;
-              }
-            }
-          }
-          return next;
-        });
-        if (changed) {
-          await db.collection('trips').updateOne({ _id: trip._id }, { $set: { stops } });
-        }
-      }
-    }
+      .collection('products')
+      .updateMany({ name: legacy, sku }, { $set: { name: localized } });
+    await db.collection('orders').updateMany(
+      { 'items.productName': legacy, 'items.productSku': sku },
+      { $set: { 'items.$[item].productName': localized } },
+      { arrayFilters: [{ 'item.productName': legacy, 'item.productSku': sku }] } as never,
+    );
   }
 
   // Data migration: convert legacy one-order-per-stop trips to the grouped
@@ -546,34 +519,48 @@ export async function migrateDatabase(db: Db) {
   }
 
   const now = new Date();
+  // Standard menu — the single centralized definition of active products and
+  // prices. Prices snapshot onto order items at creation time, so future
+  // price edits here never alter historical orders. Legacy TRAY/INDIVIDUAL
+  // products are deliberately left untouched: the application layer excludes
+  // them from every active-product surface, and leaving them active keeps
+  // this migration safe to run before or after deployment with no breakage
+  // window for the previously live version.
+  const menu: Array<{ sku: string; name: string; defaultPriceCents: number; description: string }> = [
+    {
+      sku: 'STANDARD',
+      name: 'Standard',
+      defaultPriceCents: 1500,
+      description: '6 cặp: 1 trứng gà tôm, 1 trứng gà bò, 2 trứng gà, 2 trứng cút',
+    },
+    { sku: 'TOM_ONLY', name: 'Tôm Only', defaultPriceCents: 2000, description: 'Phần nhỏ chỉ tôm' },
+    { sku: 'BO_ONLY', name: 'Bò Only', defaultPriceCents: 1800, description: 'Phần nhỏ chỉ bò' },
+    { sku: 'PARTY_TRAY', name: 'Party Tray', defaultPriceCents: 6000, description: '25 cặp' },
+  ];
   await Promise.all([
-    db.collection('products').updateOne(
-      { sku: 'TRAY' },
-      {
-        $setOnInsert: {
-          sku: 'TRAY',
-          name: 'Khay lớn',
-          defaultPriceCents: 6000,
-          active: true,
-          createdAt: now,
+    ...menu.map((product) =>
+      db.collection('products').updateOne(
+        { sku: product.sku },
+        {
+          $setOnInsert: {
+            sku: product.sku,
+            name: product.name,
+            defaultPriceCents: product.defaultPriceCents,
+            description: product.description,
+            active: true,
+            createdAt: now,
+          },
+          $set: { updatedAt: now },
         },
-        $set: { updatedAt: now },
-      },
-      { upsert: true },
+        { upsert: true },
+      ),
     ),
-    db.collection('products').updateOne(
-      { sku: 'INDIVIDUAL' },
-      {
-        $setOnInsert: {
-          sku: 'INDIVIDUAL',
-          name: 'Phần nhỏ',
-          defaultPriceCents: 1500,
-          active: true,
-          createdAt: now,
-        },
-        $set: { updatedAt: now },
-      },
-      { upsert: true },
+    // Backfill line quantity on legacy items — additive, idempotent, and
+    // financially neutral because every legacy line is exactly one unit.
+    db.collection('orders').updateMany(
+      { 'items.quantity': { $exists: false } },
+      { $set: { 'items.$[item].quantity': 1 } },
+      { arrayFilters: [{ 'item.quantity': { $exists: false } }] },
     ),
   ]);
 }

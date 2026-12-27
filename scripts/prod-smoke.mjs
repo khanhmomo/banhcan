@@ -40,7 +40,7 @@ try {
   check(await customerBtn.isVisible().catch(() => false), 'demo customer searchable in order form');
   await customerBtn.click();
   await page.getByLabel('Địa chỉ giao hàng').fill('2000 Edwards St, Houston, TX 77007');
-  await page.getByRole('button', { name: 'Thêm một Phần nhỏ' }).click();
+  await page.getByRole('button', { name: 'Thêm một Standard' }).click();
   await page.locator('button:visible', { hasText: 'Tạo đơn' }).first().click();
   await page.waitForURL(/\/orders\/[a-f\d]{24}/, { timeout: 30000 });
   const orderUrl = page.url();

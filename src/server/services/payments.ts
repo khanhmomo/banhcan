@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { lineTotalCents } from '@/lib/menu';
+
 import { ObjectId, type ClientSession, type Db } from 'mongodb';
 
 import type { Session } from '@/server/session';
@@ -12,7 +14,7 @@ import { correctTipInputSchema, paymentInputSchema, refundInputSchema, tipInputS
 export function orderTotalCents(
   order: Pick<OrderDocument, 'items' | 'feeCents' | 'discountCents'>,
 ) {
-  const subtotal = order.items.reduce((sum, item) => sum + item.unitPriceCents, 0);
+  const subtotal = order.items.reduce((sum, item) => sum + lineTotalCents(item), 0);
   const total = subtotal + order.feeCents - order.discountCents;
   if (!Number.isSafeInteger(total) || total < 0)
     throw conflict('Discount cannot exceed subtotal plus delivery fee');

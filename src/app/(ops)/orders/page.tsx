@@ -9,6 +9,7 @@ import { PageHeader } from '@/components/operations/page-header';
 import { StatStrip } from '@/components/operations/stat-strip';
 import { Button } from '@/components/ui/button';
 import { getServerEnv } from '@/lib/env';
+import { itemsSummaryText } from '@/lib/menu';
 import { vi } from '@/lib/vi';
 import { formatCents } from '@/lib/money';
 import { requireSession } from '@/server/session';
@@ -52,8 +53,7 @@ export default async function OrdersPage({
     customerPhone: row.order.customerSnapshot.phoneE164,
     fulfillment: row.order.fulfillment,
     state: row.order.state,
-    trays: row.order.items.filter((item) => item.productSku === 'TRAY').length,
-    portions: row.order.items.filter((item) => item.productSku === 'INDIVIDUAL').length,
+    itemsText: itemsSummaryText(row.order.items),
     itemCount: row.order.items.length,
     packedCount: row.order.items.filter((item) => item.kitchenState === 'packed').length,
     paidCents: row.paidCents,
