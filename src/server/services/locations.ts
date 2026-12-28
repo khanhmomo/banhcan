@@ -7,6 +7,7 @@ import { getDb } from '@/server/db/mongo';
 import type { LocationDocument, LocationSnapshot } from '@/server/db/types';
 import { normalizeLocationName, looksLikeStreetAddress } from '@/lib/location-text';
 import { parseGoogleMapsLink } from '@/lib/maps-link';
+import { expandShortMapsLink } from '@/server/services/maps-expansion';
 import { conflict, notFound, ServiceError } from '@/server/services/errors';
 import { writeAudit } from '@/server/services/audit';
 import { objectIdSchema } from '@/server/services/validation';
@@ -24,6 +25,8 @@ function normalizedNamesFor(displayName: string, aliases: string[]): string[] {
   const all = [displayName, ...aliases].map((name) => normalizeLocationName(name)).filter(Boolean);
   return [...new Set(all)];
 }
+
+
 
 export const locationInputSchema = z.object({
   displayName: z.string().trim().min(1).max(160),
@@ -316,7 +319,13 @@ export async function resolveLocationText(db: Db, rawText: string): Promise<Reso
 
   // 2. Google Maps link.
   if (/^https?:\/\//i.test(text)) {
-    const parsed = parseGoogleMapsLink(text);
+    let parsed = parseGoogleMapsLink(text);
+    if (parsed.valid && parsed.kind === 'shortened') {
+      // The Google Maps app produces shortened links for every shared pin.
+      // Expand the redirect server-side so the destination becomes routable.
+      const expanded = await expandShortMapsLink(text);
+      if (expanded) parsed = expanded.parsed;
+    }
     if (parsed.valid) {
       const hasCoords = parsed.lat !== undefined && parsed.lng !== undefined;
       const routable = hasCoords || Boolean(parsed.placeId);
@@ -329,7 +338,8 @@ export async function resolveLocationText(db: Db, rawText: string): Promise<Reso
           lat: parsed.lat,
           lng: parsed.lng,
           formattedAddress: parsed.query ?? parsed.placeName,
-          // Coordinates or a place id are routable; a bare shortened link is not.
+          // Coordinates or a place id are routable; a bare shortened link is
+          // only routable once expansion has recovered them above.
           verified: parsed.kind === 'full' && routable,
           resolvedAt: new Date(),
         },
