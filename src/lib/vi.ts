@@ -119,6 +119,16 @@ export const vi = {
     delivery: 'Giao hàng',
     pickup: 'Khách tự đến lấy',
   },
+
+  pickup: {
+    handover: 'Bàn giao cho khách',
+    dialogTitle: 'Bàn giao đơn cho khách',
+    completePaid: 'Hoàn thành & thu tiền',
+    completeUnpaid: 'Đã nhận bánh, chưa thu tiền',
+    completePrepaid: 'Hoàn thành',
+    unpaidNote: 'Khách đã nhận bánh — khoản còn lại thu sau.',
+    received: 'Đã nhận',
+  },
   orders: {
     title: 'Đơn hàng',
     newOrder: 'Tạo đơn hàng',

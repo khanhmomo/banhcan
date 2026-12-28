@@ -13,6 +13,7 @@ import {
   MapPin,
   Package,
   Search,
+  ShoppingBag,
   Truck,
 } from 'lucide-react';
 
@@ -22,10 +23,12 @@ import type { DeletePreview } from '@/server/services/deletion';
 import { vi } from '@/lib/vi';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
+import { PickupCompletionButton } from '@/components/operations/pickup-completion';
 
 export type OrderRow = {
   id: string;
   orderNumber: string;
+  version: number;
   customerName: string;
   customerPhone: string;
   fulfillment: 'delivery' | 'pickup';
@@ -85,10 +88,11 @@ function ProgressSteps({ row }: { row: OrderRow }) {
   const packed = row.itemCount > 0 && row.packedCount >= row.itemCount;
   const delivered = row.state === 'delivered' || row.state === 'picked_up';
   const paid = paymentStatus(row) === 'paid';
+  const pickup = row.fulfillment === 'pickup';
   const steps = [
     { label: 'Đã nấu', icon: ChefHat, done: cooked },
     { label: 'Đã gói', icon: Package, done: packed },
-    { label: 'Đã giao', icon: Truck, done: delivered },
+    { label: pickup ? vi.pickup.received : 'Đã giao', icon: pickup ? ShoppingBag : Truck, done: delivered },
     { label: 'Đã thu tiền', icon: Banknote, done: paid },
   ];
   return (
@@ -131,6 +135,16 @@ function ProgressSteps({ row }: { row: OrderRow }) {
         );
       })}
     </div>
+  );
+}
+
+/** True when a pickup order is fully packed and awaiting customer handover. */
+function pickupReady(row: OrderRow): boolean {
+  return (
+    row.fulfillment === 'pickup' &&
+    row.state === 'open' &&
+    row.itemCount > 0 &&
+    row.packedCount >= row.itemCount
   );
 }
 
@@ -547,6 +561,11 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
                   </td>
                   <td className="px-3 py-2.5 whitespace-nowrap text-muted-foreground">
                     {vi.fulfillment[row.fulfillment as 'delivery' | 'pickup']}
+                    {pickupReady(row) ? (
+                      <div className="mt-1.5 w-40">
+                        <PickupCompletionButton row={row} />
+                      </div>
+                    ) : null}
                   </td>
                 </tr>
               );
@@ -579,10 +598,11 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
             <div
               key={row.id}
               className={cn(
-                'flex items-center gap-2.5 border-b border-border/60 px-3.5 py-3 last:border-0',
+                'border-b border-border/60 px-3.5 py-3 last:border-0',
                 canceled && 'opacity-55',
               )}
             >
+             <div className="flex items-center gap-2.5">
               <input
                 type="checkbox"
                 checked={selected.has(row.id)}
@@ -650,6 +670,12 @@ export function OrdersTable({ rows }: { rows: OrderRow[] }) {
                   </div>
                 </div>
               </Link>
+             </div>
+             {pickupReady(row) ? (
+               <div className="mt-2 pl-7">
+                 <PickupCompletionButton row={row} />
+               </div>
+             ) : null}
             </div>
           );
         })}

@@ -30,6 +30,7 @@ import {
   updateLocation,
 } from '@/server/services/locations';
 import { correctTip, recordPayment, recordRefund, recordTip } from '@/server/services/payments';
+import { completePickupOrder } from '@/server/services/pickup';
 import {
   completeStopOrder,
   deferStopOrders,
@@ -415,6 +416,17 @@ export async function completeStopOrderAction(input: unknown): Promise<ActionRes
     const actor = await requireSession();
     await completeStopOrder(actor, input);
     refresh('trips', 'payments');
+    return { ok: true };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function completePickupOrderAction(input: unknown): Promise<ActionResult> {
+  try {
+    const actor = await requireSession();
+    await completePickupOrder(actor, input);
+    refresh('orders', 'payments');
     return { ok: true };
   } catch (error) {
     return toErrorResult(error);

@@ -182,6 +182,7 @@ export const collectionValidators: Record<string, Validator> = {
         updatedAt: { bsonType: 'date' },
         updatedBy: { bsonType: 'string' },
         fulfilledAt: { bsonType: 'date' },
+        pickupIdempotencyKey: { bsonType: 'string' },
         canceledAt: { bsonType: 'date' },
         cancellationReason: { bsonType: 'string' },
         deletedAt: { bsonType: 'date' },

@@ -166,6 +166,10 @@ export type OrderDocument = {
   updatedAt: Date;
   updatedBy: string;
   fulfilledAt?: Date;
+  /** Idempotency key of the pickup completion that fulfilled this order —
+   * replays of the same logical completion are recognized instead of
+   * rejected. */
+  pickupIdempotencyKey?: string;
   canceledAt?: Date;
   cancellationReason?: string;
   /** Soft deletion — recoverable through the trash. Payment events and audit

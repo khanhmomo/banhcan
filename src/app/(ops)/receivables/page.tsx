@@ -40,7 +40,7 @@ export default async function ReceivablesPage() {
     totalCents: orderTotalCents(order),
     paidCents: Math.max(netPaymentCents(payments.filter((p) => p.orderId.equals(order._id))), 0),
     balanceCents,
-    delivered: order.state === 'delivered',
+    delivered: order.state === 'delivered' || order.state === 'picked_up',
   }));
 
   return (

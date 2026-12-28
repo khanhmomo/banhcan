@@ -49,6 +49,7 @@ export default async function OrdersPage({
   const tableRows: OrderRow[] = rows.map((row) => ({
     id: row.order._id.toString(),
     orderNumber: row.order.orderNumber,
+    version: row.order.version,
     customerName: row.order.customerSnapshot.displayName,
     customerPhone: row.order.customerSnapshot.phoneE164,
     fulfillment: row.order.fulfillment,
