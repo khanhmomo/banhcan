@@ -112,13 +112,15 @@ export function ReceivablesList({ rows }: { rows: ReceivableRow[] }) {
                   </span>
                 </p>
               </div>
-              <a
-                href={`tel:${row.customerPhone}`}
-                aria-label={row.customerPhone}
-                className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border text-muted-foreground"
-              >
-                <Phone className="size-4" aria-hidden />
-              </a>
+              {row.customerPhone ? (
+                <a
+                  href={`tel:${row.customerPhone}`}
+                  aria-label={row.customerPhone}
+                  className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border text-muted-foreground"
+                >
+                  <Phone className="size-4" aria-hidden />
+                </a>
+              ) : null}
             </div>
             {error[row.orderId] ? (
               <p className="mt-1.5 text-xs font-medium text-destructive">{error[row.orderId]}</p>

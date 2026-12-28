@@ -647,13 +647,15 @@ function OrderCard({
             <p className="text-[11px] text-muted-foreground">{order.unit}</p>
           ) : null}
         </div>
-        <a
-          href={`tel:${order.customerPhone}`}
-          aria-label={order.customerPhone}
-          className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border text-muted-foreground"
-        >
-          <Phone className="size-4" aria-hidden />
-        </a>
+        {order.customerPhone ? (
+          <a
+            href={`tel:${order.customerPhone}`}
+            aria-label={order.customerPhone}
+            className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border text-muted-foreground"
+          >
+            <Phone className="size-4" aria-hidden />
+          </a>
+        ) : null}
       </div>
 
       {/* items + notes */}

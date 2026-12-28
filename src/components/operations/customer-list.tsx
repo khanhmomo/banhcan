@@ -65,7 +65,9 @@ export function CustomerList({
           >
             <div className="min-w-0">
               <p className="truncate text-sm font-medium">{customer.displayName}</p>
-              <p className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">{customer.phone}</p>
+              {customer.phone ? (
+                <p className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">{customer.phone}</p>
+              ) : null}
             </div>
             <div className="hidden shrink-0 text-right sm:block">
               {customer.firstAddress ? (

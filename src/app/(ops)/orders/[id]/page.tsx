@@ -109,9 +109,11 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
             </h2>
             <div className="grid grid-cols-[minmax(0,1fr)] gap-1.5 px-4 py-3 text-sm">
               <p className="font-medium">{order.customerSnapshot.displayName}</p>
-              <p className="text-muted-foreground tabular-nums">
-                {formatPhone(order.customerSnapshot.phoneE164)}
-              </p>
+              {order.customerSnapshot.phoneE164 ? (
+                <p className="text-muted-foreground tabular-nums">
+                  {formatPhone(order.customerSnapshot.phoneE164)}
+                </p>
+              ) : null}
               {order.addressSnapshot && !order.locationSnapshot ? (
                 <p className="text-muted-foreground">
                   {order.addressSnapshot.line1}

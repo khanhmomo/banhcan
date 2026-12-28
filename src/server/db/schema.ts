@@ -33,7 +33,7 @@ export const collectionValidators: Record<string, Validator> = {
       ],
       properties: {
         displayName: { bsonType: 'string' },
-        phoneE164: { bsonType: 'string', pattern: '^\\+[1-9]\\d{7,14}$' },
+        phoneE164: { bsonType: 'string', pattern: '^(\\+[1-9]\\d{7,14})?$' },
         searchNormalized: { bsonType: 'string' },
         savedAddresses: { bsonType: 'array', items: addressSchema },
         version: { bsonType: 'int' },

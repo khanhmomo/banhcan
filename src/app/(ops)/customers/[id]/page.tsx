@@ -46,9 +46,11 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
           </Button>
         }
       />
-      <p className="-mt-2 mb-4 text-sm text-muted-foreground tabular-nums">
-        {formatPhone(customer.phoneE164)}
-      </p>
+      {customer.phoneE164 ? (
+        <p className="-mt-2 mb-4 text-sm text-muted-foreground tabular-nums">
+          {formatPhone(customer.phoneE164)}
+        </p>
+      ) : null}
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2 lg:items-start">
         <section className="rounded-lg border border-border bg-card">

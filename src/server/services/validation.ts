@@ -8,7 +8,8 @@ export const positiveCentsSchema = z.number().int().min(1).max(10_000_000);
 
 export function normalizePhone(input: string): string {
   const trimmed = input.trim();
-  if (!trimmed) throw new Error('Phone number is required');
+  // Phone is optional — an empty value stays empty and is never validated.
+  if (!trimmed) return '';
   if (trimmed.startsWith('+')) {
     if (!/^\+[1-9]\d{7,14}$/.test(trimmed)) throw new Error('Enter a valid phone number');
     return trimmed;
@@ -41,7 +42,7 @@ export const addressInputSchema = z.object({
 
 export const customerInputSchema = z.object({
   displayName: z.string().trim().min(1).max(120),
-  phone: z.string().trim().min(7).max(32),
+  phone: z.string().trim().max(32).default(''),
   savedAddresses: z.array(addressInputSchema).max(12).default([]),
 });
 

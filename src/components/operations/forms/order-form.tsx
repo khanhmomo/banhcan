@@ -55,6 +55,63 @@ function centsToDollars(cents: number) {
   return cents ? (cents / 100).toFixed(2) : '';
 }
 
+/**
+ * Money input that keeps the raw text while typing — no forced decimals, no
+ * cursor interference, temporarily empty allowed. The canonical cents value
+ * updates live so totals stay correct; the text is normalized to two decimal
+ * places only on blur when the value is valid.
+ */
+function MoneyInput({
+  cents,
+  onChangeCents,
+  className,
+  ariaLabel,
+  placeholder,
+}: {
+  cents: number;
+  onChangeCents: (cents: number) => void;
+  className?: string;
+  ariaLabel: string;
+  placeholder?: string;
+}) {
+  const [text, setText] = useState(() => centsToDollars(cents));
+  const [focused, setFocused] = useState(false);
+
+  // Adopt external value changes only while unfocused — never clobber typing.
+  // Render-phase adjustment (React-endorsed alternative to an effect).
+  const [syncedCents, setSyncedCents] = useState(cents);
+  if (cents !== syncedCents) {
+    setSyncedCents(cents);
+    if (!focused) setText(centsToDollars(cents));
+  }
+
+  return (
+    <Input
+      value={text}
+      inputMode="decimal"
+      aria-label={ariaLabel}
+      placeholder={placeholder}
+      className={className}
+      onFocus={() => setFocused(true)}
+      onChange={(event) => {
+        const next = event.target.value;
+        // Only characters that can ever form a valid dollar amount — this
+        // never reformats, never moves the cursor.
+        if (!/^\d*\.?\d{0,2}$/.test(next)) return;
+        setText(next);
+        onChangeCents(dollarsToCents(next));
+      }}
+      onBlur={() => {
+        setFocused(false);
+        const parsed = Number.parseFloat(text);
+        // Format to two decimals only when a real amount was entered;
+        // empty (or a bare decimal point) stays empty.
+        setText(text.trim() !== '' && Number.isFinite(parsed) ? parsed.toFixed(2) : '');
+      }}
+    />
+  );
+}
+
 type PersistedState = {
   customerId: string | null;
   name: string;
@@ -428,7 +485,7 @@ export function OrderForm({
     startTransition(async () => {
       let customerId = customer?.id ?? '';
       if (mode === 'create' && !customerId) {
-        if (!name.trim() || !phone.trim()) {
+        if (!name.trim()) {
           setError(vi.orderForm.selectCustomerFirst);
           return;
         }
@@ -526,7 +583,7 @@ export function OrderForm({
   }
 
   const customerReady =
-    mode === 'edit' ? true : Boolean(customer) || Boolean(name.trim() && phone.trim());
+    mode === 'edit' ? true : Boolean(customer) || Boolean(name.trim());
   const locationReady = fulfillment === 'pickup' || Boolean(location.text.trim());
   const canSubmit = customerReady && items.length > 0 && locationReady && !pending;
 
@@ -868,15 +925,12 @@ export function OrderForm({
                                     <span className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-xs text-muted-foreground">
                                       $
                                     </span>
-                                    <Input
-                                      value={centsToDollars(item.unitPriceCents)}
-                                      onChange={(event) =>
-                                        updateItem(item.key, {
-                                          unitPriceCents: dollarsToCents(event.target.value),
-                                        })
+                                    <MoneyInput
+                                      cents={item.unitPriceCents}
+                                      onChangeCents={(next) =>
+                                        updateItem(item.key, { unitPriceCents: next })
                                       }
-                                      aria-label="Đơn giá"
-                                      inputMode="decimal"
+                                      ariaLabel="Đơn giá"
                                       placeholder="0.00"
                                       className="h-9 pl-5 text-right tabular-nums"
                                     />
