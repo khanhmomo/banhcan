@@ -282,6 +282,7 @@ export const vi = {
     suggestionsGoogle: 'Địa chỉ từ Google',
     suggestionsSimilar: 'Địa chỉ gần giống — chọn một hoặc tiếp tục gõ',
     flanPanelTitle: 'Bánh flan',
+    flanPromotionShort: 'Mua 10 tặng 2',
     flanPromoMessage: (count: number) => `+${count} bánh flan tặng`,
     flanPaidQuantity: 'Số bánh mua',
     flanFreeQuantity: 'Bánh tặng',

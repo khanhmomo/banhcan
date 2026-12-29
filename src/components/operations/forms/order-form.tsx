@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 
 import { formatCents } from '@/lib/money';
-import { flanPromotionTotals } from '@/lib/menu';
+import { FLAN_SKU, flanPromotionTotals } from '@/lib/menu';
 import { clearUnsavedWork, registerUnsavedWork } from '@/lib/unsaved-work';
 import { formatPhone, PROTEIN_LABELS } from '@/lib/labels';
 import { vi } from '@/lib/vi';
@@ -802,7 +802,13 @@ export function OrderForm({
                         <p className="truncate text-sm font-medium">{product.name}</p>
                         <p className="text-xs text-muted-foreground tabular-nums">
                           {formatCents(product.priceCents)}
+                          {product.unitLabel ? `/${product.unitLabel}` : ''}
                         </p>
+                        {product.sku === FLAN_SKU ? (
+                          <p className="text-xs font-medium text-success">
+                            {vi.orderForm.flanPromotionShort}
+                          </p>
+                        ) : null}
                       </div>
                       <div className="flex items-center gap-1 self-end">
                         <button
