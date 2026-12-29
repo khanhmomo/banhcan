@@ -234,6 +234,7 @@ export function OrderForm({
   );
 
   const [items, setItems] = useState<ItemDraft[]>(persisted?.items ?? initialItems());
+  const [flanQuantityDraft, setFlanQuantityDraft] = useState<string | null>(null);
   const [fee, setFee] = useState(persisted?.fee ?? centsToDollars(order?.feeCents ?? 0));
   const [discount, setDiscount] = useState(
     persisted?.discount ?? centsToDollars(order?.discountCents ?? 0),
@@ -411,6 +412,29 @@ export function OrderForm({
       return current.map((item) =>
         item.key === existing.key ? { ...item, quantity: nextQuantity } : item,
       );
+    });
+  }
+
+  function setCatalogQuantity(product: ProductDto, quantity: number) {
+    setItems((current) => {
+      const existing = current.find((item) => item.productSku === product.sku);
+      if (quantity <= 0) {
+        return existing ? current.filter((item) => item.key !== existing.key) : current;
+      }
+      if (!existing) {
+        return [
+          ...current,
+          {
+            key: crypto.randomUUID(),
+            productSku: product.sku as ItemDraft['productSku'],
+            quantity,
+            unitPriceCents: product.priceCents,
+            note: '',
+            allergyFlag: false,
+          },
+        ];
+      }
+      return current.map((item) => (item.key === existing.key ? { ...item, quantity } : item));
     });
   }
 
@@ -811,29 +835,56 @@ export function OrderForm({
                         ) : null}
                       </div>
                       <div className="flex items-center gap-1 self-end">
-                        <button
-                          type="button"
-                          aria-label={`Bớt một ${product.name}`}
-                          disabled={!count}
-                          onClick={() => stepQuantity(product, -1)}
-                          className="flex size-9 items-center justify-center rounded-md border border-input text-foreground transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-30"
-                        >
-                          <Minus className="size-4" aria-hidden />
-                        </button>
-                        <span
-                          className="w-7 text-center text-sm font-semibold tabular-nums"
-                          aria-live="polite"
-                        >
-                          {count}
-                        </span>
-                        <button
-                          type="button"
-                          aria-label={`Thêm một ${product.name}`}
-                          onClick={() => stepQuantity(product, 1)}
-                          className="flex size-9 items-center justify-center rounded-md bg-primary text-primary-foreground transition-colors outline-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          <Plus className="size-4" aria-hidden />
-                        </button>
+                        {product.sku === FLAN_SKU ? (
+                          <Input
+                            type="text"
+                            inputMode="numeric"
+                            pattern="[0-9]*"
+                            aria-label={vi.orderForm.flanQuantityInput}
+                            value={flanQuantityDraft ?? String(count)}
+                            onChange={(event) => {
+                              const nextText = event.target.value;
+                              if (!/^\d*$/.test(nextText)) return;
+                              setFlanQuantityDraft(nextText);
+                              if (nextText === '') return;
+                              const nextQuantity = Number.parseInt(nextText, 10);
+                              if (Number.isSafeInteger(nextQuantity)) {
+                                setCatalogQuantity(product, nextQuantity);
+                              }
+                            }}
+                            onBlur={() => {
+                              if (flanQuantityDraft === '') setCatalogQuantity(product, 0);
+                              setFlanQuantityDraft(null);
+                            }}
+                            className="h-9 w-16 flex-none px-2 text-center text-sm font-semibold tabular-nums"
+                          />
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              aria-label={`Bớt một ${product.name}`}
+                              disabled={!count}
+                              onClick={() => stepQuantity(product, -1)}
+                              className="flex size-9 items-center justify-center rounded-md border border-input text-foreground transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-30"
+                            >
+                              <Minus className="size-4" aria-hidden />
+                            </button>
+                            <span
+                              className="w-7 text-center text-sm font-semibold tabular-nums"
+                              aria-live="polite"
+                            >
+                              {count}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={`Thêm một ${product.name}`}
+                              onClick={() => stepQuantity(product, 1)}
+                              className="flex size-9 items-center justify-center rounded-md bg-primary text-primary-foreground transition-colors outline-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              <Plus className="size-4" aria-hidden />
+                            </button>
+                          </>
+                        )}
                       </div>
                     </div>
                   );
