@@ -33,6 +33,7 @@ export type ProductSku =
   | 'TOM_ONLY'
   | 'BO_ONLY'
   | 'PARTY_TRAY'
+  | 'FLAN'
   | 'CUSTOM'
   | 'TRAY'
   | 'INDIVIDUAL';
@@ -42,6 +43,8 @@ export type ProductDocument = {
   sku: ProductSku;
   name: string;
   defaultPriceCents: number;
+  /** Display/preparation unit snapshot for countable products (e.g. cái). */
+  unitLabel?: string;
   description?: string;
   active: boolean;
   createdAt: Date;
@@ -67,6 +70,15 @@ export type OrderItemDocument = {
   // Line quantity. Optional in the type because legacy documents predate the
   // field — always read through itemQuantity(), never directly.
   quantity?: number;
+  /** Countable unit snapshot (for example cái for Bánh flan). */
+  unitLabel?: string;
+  /** Free promotional units earned by this line. For FLAN, quantity remains
+   * the paid quantity; this value is calculated server-side across all flan
+   * lines in the order and then snapshotted. */
+  promotionFreeQuantity?: number;
+  /** Physical units to prepare/pack: paid quantity plus promotional units.
+   * Snapshotted so future menu or promotion changes never alter history. */
+  fulfillmentQuantity?: number;
   // Legacy per-portion protein customization. New menu products have fixed
   // compositions, so this is absent on modern items; kept optional purely for
   // historical rendering.
@@ -240,7 +252,13 @@ export type TripStopOrder = {
     // New trips store per-product lines; legacy trips store trays/individuals
     // counts. Both optional shapes are immutable history — readers must
     // tolerate either.
-    lines?: Array<{ name: string; quantity: number }>;
+    lines?: Array<{
+      name: string;
+      quantity: number;
+      paidQuantity?: number;
+      freeQuantity?: number;
+      unitLabel?: string;
+    }>;
     unitCount?: number;
     trays?: number;
     individuals?: number;

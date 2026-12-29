@@ -17,6 +17,7 @@ import {
 
 import { cn } from '@/lib/utils';
 import { formatCents } from '@/lib/money';
+import { fulfillmentLineLabel } from '@/lib/menu';
 import { displayLocationText } from '@/lib/location-display';
 import { vi } from '@/lib/vi';
 import {
@@ -54,7 +55,13 @@ export type StopOrderData = {
   unit?: string;
   deliveryInstructions: string;
   itemsSummary: {
-    lines?: Array<{ name: string; quantity: number }>;
+    lines?: Array<{
+      name: string;
+      quantity: number;
+      paidQuantity?: number;
+      freeQuantity?: number;
+      unitLabel?: string;
+    }>;
     unitCount?: number;
     // Legacy trip snapshots carry aggregate counts instead of lines.
     trays?: number;
@@ -661,9 +668,7 @@ function OrderCard({
       {/* items + notes */}
       <p className="mt-1 text-xs text-foreground">
         {order.itemsSummary.lines
-          ? order.itemsSummary.lines
-              .map((line) => (line.quantity > 1 ? `${line.quantity}× ${line.name}` : line.name))
-              .join(' · ')
+          ? order.itemsSummary.lines.map(fulfillmentLineLabel).join(' · ')
           : [
               (order.itemsSummary.trays ?? 0) > 0 ? `${order.itemsSummary.trays} khay` : '',
               (order.itemsSummary.individuals ?? 0) > 0

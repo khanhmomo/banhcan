@@ -188,6 +188,19 @@ export const vi = {
     bulkPreviewOutstanding: 'Còn phải thu',
     previewLoading: 'Đang tính…',
   },
+  productQuantities: {
+    paidShort: 'mua',
+    freeShort: 'tặng',
+    fulfilledShort: 'thực giao',
+    fulfillmentLine: (
+      name: string,
+      quantity: number,
+      unitLabel: string | undefined,
+      paidQuantity: number,
+      freeQuantity: number,
+    ) =>
+      `${name}: ${quantity}${unitLabel ? ` ${unitLabel}` : ''} (${paidQuantity} mua + ${freeQuantity} tặng)`,
+  },
   orderForm: {
     customer: 'Khách hàng',
     searchCustomers: 'Tìm tên hoặc số điện thoại',
@@ -268,6 +281,12 @@ export const vi = {
     suggestionsSaved: 'Địa chỉ đã lưu',
     suggestionsGoogle: 'Địa chỉ từ Google',
     suggestionsSimilar: 'Địa chỉ gần giống — chọn một hoặc tiếp tục gõ',
+    flanPanelTitle: 'Bánh flan',
+    flanPromoMessage: (count: number) => `+${count} bánh flan tặng`,
+    flanPaidQuantity: 'Số bánh mua',
+    flanFreeQuantity: 'Bánh tặng',
+    flanTotalQuantity: 'Tổng số bánh',
+    flanSubtotal: 'Thành tiền',
   },
   orderDetail: {
     title: 'Chi tiết đơn hàng',
@@ -314,6 +333,7 @@ export const vi = {
   kitchen: {
     title: 'Bếp',
     portions: 'Phần',
+    dailyPreparation: 'Tổng chuẩn bị hôm nay',
     anyTime: 'giờ nào cũng được',
     portionsPacked: 'phần đã đóng gói',
     preparedShort: 'đã làm',

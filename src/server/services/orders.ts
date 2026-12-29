@@ -1,6 +1,12 @@
 import 'server-only';
 
-import { itemQuantity } from '@/lib/menu';
+import {
+  FLAN_SKU,
+  flanFreeAllocationByIndex,
+  itemFulfillmentQuantity,
+  itemPromotionFreeQuantity,
+  itemQuantity,
+} from '@/lib/menu';
 import { ObjectId, type ClientSession, type Db } from 'mongodb';
 
 import { z } from 'zod';
@@ -88,7 +94,25 @@ function buildItems(
   products: Map<string, ProductDocument>,
   existingItems: OrderItemDocument[] = [],
 ): OrderItemDocument[] {
-  return inputItems.map((input) => {
+  // Promotion snapshots are immutable while the paid flan lines themselves
+  // are unchanged. This mirrors price snapshot behavior: editing a note or a
+  // non-flan line must not apply future promotion-rule changes retroactively.
+  // Once a flan line is added, removed, or its paid quantity changes, the
+  // edited order is recalculated under the current order-level promotion.
+  const inputFlans = inputItems.filter((input) => input.productSku === FLAN_SKU);
+  const existingFlans = existingItems.filter((item) => item.productSku === FLAN_SKU);
+  const preserveFlanPromotionSnapshots =
+    inputFlans.length === existingFlans.length &&
+    inputFlans.every((input) => {
+      const existing = input.itemId
+        ? existingItems.find((item) => item.itemId === input.itemId)
+        : undefined;
+      return (
+        existing?.productSku === FLAN_SKU && itemQuantity(existing) === input.quantity
+      );
+    });
+
+  const items = inputItems.map((input) => {
     const existing = input.itemId
       ? existingItems.find((item) => item.itemId === input.itemId)
       : undefined;
@@ -147,6 +171,7 @@ function buildItems(
       productName: unchanged || legacySnapshot ? existing.productName : product!.name,
       unitPriceCents: unchanged || legacySnapshot ? existing.unitPriceCents : product!.defaultPriceCents,
       quantity: input.quantity,
+      unitLabel: unchanged || legacySnapshot ? existing.unitLabel : product!.unitLabel,
       ...(input.proteinOption ? { proteinOption: input.proteinOption } : {}),
       note: input.note,
       allergyFlag: input.allergyFlag,
@@ -155,6 +180,39 @@ function buildItems(
       preparedBy: unchanged ? existing.preparedBy : undefined,
       packedAt: unchanged ? existing.packedAt : undefined,
       packedBy: unchanged ? existing.packedBy : undefined,
+    };
+  });
+
+  // Server-authoritative promotion snapshot: clients submit only paid flan
+  // quantities. Free units are calculated once across every flan line in the
+  // order, then distributed deterministically so each physical line quantity
+  // is explicit in the immutable order snapshot.
+  const freeAllocations = flanFreeAllocationByIndex(items);
+  return items.map((item, index) => {
+    if (item.productSku !== FLAN_SKU) return item;
+    const existing = existingItems.find((candidate) => candidate.itemId === item.itemId);
+    const freeQuantity =
+      preserveFlanPromotionSnapshots && existing
+        ? itemPromotionFreeQuantity(existing)
+        : (freeAllocations.get(index) ?? 0);
+    const fulfillmentQuantity = itemQuantity(item) + freeQuantity;
+    const withPromotion: OrderItemDocument = {
+      ...item,
+      promotionFreeQuantity: freeQuantity,
+      fulfillmentQuantity,
+    };
+    const physicalQuantityUnchanged =
+      existing &&
+      itemPromotionFreeQuantity(existing) === freeQuantity &&
+      itemFulfillmentQuantity(existing) === fulfillmentQuantity;
+    if (physicalQuantityUnchanged) return withPromotion;
+    return {
+      ...withPromotion,
+      kitchenState: 'pending' as const,
+      preparedAt: undefined,
+      preparedBy: undefined,
+      packedAt: undefined,
+      packedBy: undefined,
     };
   });
 }

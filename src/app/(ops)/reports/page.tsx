@@ -176,9 +176,20 @@ export default async function ReportsPage({
                       key={`${entry.name}-${index}`}
                       className="flex items-center justify-between gap-3 px-4 py-2 text-sm"
                     >
-                      <span className="min-w-0 truncate">
-                        <span className="font-medium tabular-nums">{entry.quantity}×</span>{' '}
-                        {entry.name}
+                      <span className="min-w-0">
+                        <span className="block truncate">
+                          <span className="font-medium tabular-nums">
+                            {entry.promotionalQuantity ? entry.fulfilledQuantity : entry.paidQuantity}×
+                          </span>{' '}
+                          {entry.name}
+                        </span>
+                        {entry.promotionalQuantity ? (
+                          <span className="block text-xs text-muted-foreground tabular-nums">
+                            {entry.paidQuantity} {vi.productQuantities.paidShort} ·{' '}
+                            {entry.promotionalQuantity} {vi.productQuantities.freeShort} ·{' '}
+                            {entry.fulfilledQuantity} {vi.productQuantities.fulfilledShort}
+                          </span>
+                        ) : null}
                       </span>
                       <span className="shrink-0 whitespace-nowrap font-medium tabular-nums">
                         {formatCents(entry.salesCents)}

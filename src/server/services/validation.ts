@@ -53,7 +53,7 @@ export const updateCustomerInputSchema = customerInputSchema.extend({
 export const orderItemInputSchema = z
   .object({
     itemId: z.string().max(80).optional(),
-    productSku: z.enum(['STANDARD', 'TOM_ONLY', 'BO_ONLY', 'PARTY_TRAY', 'CUSTOM', 'TRAY', 'INDIVIDUAL']),
+    productSku: z.enum(['STANDARD', 'TOM_ONLY', 'BO_ONLY', 'PARTY_TRAY', 'FLAN', 'CUSTOM', 'TRAY', 'INDIVIDUAL']),
     quantity: z.number().int().min(1).max(500).default(1),
     // Required for CUSTOM lines — the name/price snapshot comes from user
     // input and never enters the product catalog. Ignored otherwise.

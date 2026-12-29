@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { ArrowDown, ArrowUp, MapPin, TriangleAlert, X } from 'lucide-react';
 
 import { formatCents } from '@/lib/money';
+import { fulfillmentLineLabel } from '@/lib/menu';
 import { displayLocationText } from '@/lib/location-display';
 import { vi } from '@/lib/vi';
 import { planTripAction, startTripAction } from '@/server/actions/operations';
@@ -213,9 +214,7 @@ export function RoutePlanner({
           <p className="text-xs text-muted-foreground">
             {vi.trips.stopsCount(proposal.stops.length)} · {proposal.totals.orderCount}{' '}
             {vi.trips.ordersUnit} ·{' '}
-            {proposal.totals.lines
-              .map((line) => (line.quantity > 1 ? `${line.quantity}× ${line.name}` : line.name))
-              .join(' · ')}{' '}
+            {proposal.totals.lines.map(fulfillmentLineLabel).join(' · ')}{' '}
             · {vi.trips.collected} {formatCents(proposal.totals.collectedCents)}
             {proposal.optimized ? ` · ${vi.trips.optimizedLabel}` : ''} · {vi.trips.stopServiceNote}
           </p>
@@ -270,11 +269,7 @@ export function RoutePlanner({
                           </span>
                         ) : null}
                         <span className="text-muted-foreground">
-                          {order.lines
-                            .map((line) =>
-                              line.quantity > 1 ? `${line.quantity}× ${line.name}` : line.name,
-                            )
-                            .join(' · ')}
+                          {order.lines.map(fulfillmentLineLabel).join(' · ')}
                         </span>
                         {order.unit ? (
                           <span className="text-muted-foreground">{order.unit}</span>

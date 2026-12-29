@@ -3,6 +3,7 @@ import Link from 'next/link';
 
 import { ActiveTrip } from '@/components/operations/active-trip';
 import { vi } from '@/lib/vi';
+import { fulfillmentLineLabel, itemFulfillmentQuantity, itemPromotionFreeQuantity, itemQuantity } from '@/lib/menu';
 import { requireSession } from '@/server/session';
 import { getActiveTrip } from '@/server/services/trips';
 import { getDb } from '@/server/db/mongo';
@@ -61,7 +62,13 @@ export default async function ActiveTripPage() {
     itemsByOrder.set(
       order._id.toString(),
       order.items.map((item) => ({
-        name: (item.quantity ?? 1) > 1 ? `${item.quantity ?? 1}× ${item.productName}` : item.productName,
+        name: fulfillmentLineLabel({
+          name: item.productName,
+          quantity: itemFulfillmentQuantity(item),
+          paidQuantity: itemQuantity(item),
+          freeQuantity: itemPromotionFreeQuantity(item),
+          unitLabel: item.unitLabel,
+        }),
         note: item.note,
         allergy: item.allergyFlag,
       })),

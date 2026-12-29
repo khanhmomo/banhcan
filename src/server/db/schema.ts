@@ -48,10 +48,11 @@ export const collectionValidators: Record<string, Validator> = {
       required: ['sku', 'name', 'defaultPriceCents', 'active', 'createdAt', 'updatedAt'],
       properties: {
         sku: {
-          enum: ['STANDARD', 'TOM_ONLY', 'BO_ONLY', 'PARTY_TRAY', 'CUSTOM', 'TRAY', 'INDIVIDUAL'],
+          enum: ['STANDARD', 'TOM_ONLY', 'BO_ONLY', 'PARTY_TRAY', 'FLAN', 'CUSTOM', 'TRAY', 'INDIVIDUAL'],
         },
         name: { bsonType: 'string' },
         defaultPriceCents: { bsonType: 'int', minimum: 0 },
+        unitLabel: { bsonType: 'string' },
         description: { bsonType: 'string' },
         active: { bsonType: 'bool' },
         createdAt: { bsonType: 'date' },
@@ -154,11 +155,14 @@ export const collectionValidators: Record<string, Validator> = {
             properties: {
               itemId: { bsonType: 'string' },
               productSku: {
-                enum: ['STANDARD', 'TOM_ONLY', 'BO_ONLY', 'PARTY_TRAY', 'CUSTOM', 'TRAY', 'INDIVIDUAL'],
+                enum: ['STANDARD', 'TOM_ONLY', 'BO_ONLY', 'PARTY_TRAY', 'FLAN', 'CUSTOM', 'TRAY', 'INDIVIDUAL'],
               },
               productName: { bsonType: 'string' },
               unitPriceCents: { bsonType: 'int', minimum: 0 },
               quantity: { bsonType: 'int', minimum: 1 },
+              unitLabel: { bsonType: 'string' },
+              promotionFreeQuantity: { bsonType: 'int', minimum: 0 },
+              fulfillmentQuantity: { bsonType: 'int', minimum: 1 },
               proteinOption: { enum: ['regular', 'beef_only', 'no_shrimp', 'custom'] },
               note: { bsonType: 'string' },
               allergyFlag: { bsonType: 'bool' },
@@ -528,7 +532,13 @@ export async function migrateDatabase(db: Db) {
   // them from every active-product surface, and leaving them active keeps
   // this migration safe to run before or after deployment with no breakage
   // window for the previously live version.
-  const menu: Array<{ sku: string; name: string; defaultPriceCents: number; description: string }> = [
+  const menu: Array<{
+    sku: string;
+    name: string;
+    defaultPriceCents: number;
+    unitLabel?: string;
+    description: string;
+  }> = [
     {
       sku: 'STANDARD',
       name: 'Standard',
@@ -538,6 +548,13 @@ export async function migrateDatabase(db: Db) {
     { sku: 'TOM_ONLY', name: 'Tôm Only', defaultPriceCents: 2000, description: 'Phần nhỏ chỉ tôm' },
     { sku: 'BO_ONLY', name: 'Bò Only', defaultPriceCents: 1800, description: 'Phần nhỏ chỉ bò' },
     { sku: 'PARTY_TRAY', name: 'Party Tray', defaultPriceCents: 6000, description: '25 cặp' },
+    {
+      sku: 'FLAN',
+      name: 'Bánh flan',
+      defaultPriceCents: 250,
+      unitLabel: 'cái',
+      description: 'Mua 10 tặng 2, tính theo tổng số bánh flan trong cùng đơn',
+    },
   ];
   await Promise.all([
     ...menu.map((product) =>
@@ -549,6 +566,7 @@ export async function migrateDatabase(db: Db) {
             name: product.name,
             defaultPriceCents: product.defaultPriceCents,
             description: product.description,
+            ...(product.unitLabel ? { unitLabel: product.unitLabel } : {}),
             active: true,
             createdAt: now,
           },

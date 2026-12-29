@@ -50,10 +50,13 @@ export function customerDto(customer: CustomerDocument): CustomerDto {
 
 export type OrderItemDto = {
   itemId: string;
-  productSku: 'STANDARD' | 'TOM_ONLY' | 'BO_ONLY' | 'PARTY_TRAY' | 'CUSTOM' | 'TRAY' | 'INDIVIDUAL';
+  productSku: 'STANDARD' | 'TOM_ONLY' | 'BO_ONLY' | 'PARTY_TRAY' | 'FLAN' | 'CUSTOM' | 'TRAY' | 'INDIVIDUAL';
   productName: string;
   unitPriceCents: number;
   quantity: number;
+  unitLabel?: string;
+  promotionFreeQuantity?: number;
+  fulfillmentQuantity?: number;
   proteinOption?: 'regular' | 'beef_only' | 'no_shrimp' | 'custom';
   note: string;
   allergyFlag: boolean;
@@ -147,6 +150,9 @@ export function orderDto(order: OrderDocument): OrderDto {
       productName: item.productName,
       unitPriceCents: item.unitPriceCents,
       quantity: item.quantity ?? 1,
+      unitLabel: item.unitLabel,
+      promotionFreeQuantity: item.promotionFreeQuantity,
+      fulfillmentQuantity: item.fulfillmentQuantity,
       proteinOption: item.proteinOption,
       note: item.note,
       allergyFlag: item.allergyFlag,
@@ -189,9 +195,10 @@ export function paymentDto(payment: PaymentEventDocument): PaymentDto {
 }
 
 export type ProductDto = {
-  sku: 'STANDARD' | 'TOM_ONLY' | 'BO_ONLY' | 'PARTY_TRAY' | 'CUSTOM' | 'TRAY' | 'INDIVIDUAL';
+  sku: 'STANDARD' | 'TOM_ONLY' | 'BO_ONLY' | 'PARTY_TRAY' | 'FLAN' | 'CUSTOM' | 'TRAY' | 'INDIVIDUAL';
   name: string;
   priceCents: number;
+  unitLabel?: string;
 };
 
 export function productDto(product: ProductDocument): ProductDto {
@@ -199,6 +206,7 @@ export function productDto(product: ProductDocument): ProductDto {
     sku: product.sku,
     name: product.name,
     priceCents: product.defaultPriceCents,
+    unitLabel: product.unitLabel,
   };
 }
 

@@ -1,6 +1,11 @@
 import 'server-only';
 
-import { itemQuantity, lineTotalCents } from '@/lib/menu';
+import {
+  itemFulfillmentQuantity,
+  itemPromotionFreeQuantity,
+  itemQuantity,
+  lineTotalCents,
+} from '@/lib/menu';
 
 import { ObjectId } from 'mongodb';
 
@@ -58,12 +63,36 @@ export async function dailyReport(businessDate: string) {
   // Dynamic product breakdown — quantities sold and sales amounts per
   // product line identity (sku+name+price), so custom items appear under
   // their own names and future products need no code change.
-  const productMap = new Map<string, { name: string; quantity: number; salesCents: number }>();
+  const productMap = new Map<
+    string,
+    {
+      name: string;
+      /** Back-compatible paid quantity field. */
+      quantity: number;
+      paidQuantity: number;
+      promotionalQuantity: number;
+      fulfilledQuantity: number;
+      salesCents: number;
+    }
+  >();
   for (const row of active) {
     for (const item of row.order.items) {
       const key = `${item.productSku}|${item.productName}|${item.unitPriceCents}`;
-      const entry = productMap.get(key) ?? { name: item.productName, quantity: 0, salesCents: 0 };
-      entry.quantity += itemQuantity(item);
+      const entry = productMap.get(key) ?? {
+        name: item.productName,
+        quantity: 0,
+        paidQuantity: 0,
+        promotionalQuantity: 0,
+        fulfilledQuantity: 0,
+        salesCents: 0,
+      };
+      const paidQuantity = itemQuantity(item);
+      entry.quantity += paidQuantity;
+      entry.paidQuantity += paidQuantity;
+      entry.promotionalQuantity += itemPromotionFreeQuantity(item);
+      entry.fulfilledQuantity += itemFulfillmentQuantity(item);
+      // Sales intentionally use only paid quantities — promotional units
+      // never increase revenue, balances, or outstanding amounts.
       entry.salesCents += lineTotalCents(item);
       productMap.set(key, entry);
     }

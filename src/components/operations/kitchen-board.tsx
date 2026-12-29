@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState, useTransition } from 'react';
 import { Check, TriangleAlert, Undo2 } from 'lucide-react';
 
 import { PROTEIN_LABELS } from '@/lib/labels';
+import { fulfillmentLineLabel } from '@/lib/menu';
 import { vi } from '@/lib/vi';
 import { cn } from '@/lib/utils';
 import { setKitchenUnitStateAction } from '@/server/actions/operations';
@@ -21,6 +22,9 @@ export type KitchenUnit = {
   index: number;
   productName: string;
   quantity: number;
+  paidQuantity: number;
+  freeQuantity: number;
+  unitLabel?: string;
   proteinOption?: string;
   note: string;
   allergyFlag: boolean;
@@ -84,10 +88,12 @@ export function KitchenBoard({ units }: { units: KitchenUnit[] }) {
   const visible = tickets.filter((ticket) =>
     ticket.units.some((unit) => unit.kitchenState === filter),
   );
+  const quantityInState = (state: KitchenUnit['kitchenState']) =>
+    units.reduce((sum, unit) => sum + (unit.kitchenState === state ? unit.quantity : 0), 0);
   const counts = {
-    pending: units.filter((unit) => unit.kitchenState === 'pending').length,
-    prepared: units.filter((unit) => unit.kitchenState === 'prepared').length,
-    packed: units.filter((unit) => unit.kitchenState === 'packed').length,
+    pending: quantityInState('pending'),
+    prepared: quantityInState('prepared'),
+    packed: quantityInState('packed'),
   };
 
   return (
@@ -119,8 +125,11 @@ export function KitchenBoard({ units }: { units: KitchenUnit[] }) {
       <div className="columns-1 gap-3 md:columns-2 xl:columns-3 [&>*]:mb-3">
         {visible.map((ticket) => {
           const first = ticket.units[0];
-          const packed = ticket.units.filter((unit) => unit.kitchenState === 'packed').length;
-          const total = ticket.units.length;
+          const packed = ticket.units.reduce(
+            (sum, unit) => sum + (unit.kitchenState === 'packed' ? unit.quantity : 0),
+            0,
+          );
+          const total = ticket.units.reduce((sum, unit) => sum + unit.quantity, 0);
           const ready = packed === total;
           return (
             <article
@@ -202,8 +211,13 @@ export function KitchenBoard({ units }: { units: KitchenUnit[] }) {
                                   : 'text-foreground',
                               )}
                             >
-                              {unit.quantity > 1 ? `${unit.quantity}× ` : ''}
-                              {unit.productName}
+                              {fulfillmentLineLabel({
+                                name: unit.productName,
+                                quantity: unit.quantity,
+                                paidQuantity: unit.paidQuantity,
+                                freeQuantity: unit.freeQuantity,
+                                unitLabel: unit.unitLabel,
+                              })}
                             </span>
                             {unit.proteinOption && unit.proteinOption !== 'regular' ? (
                               <span className="text-xs text-muted-foreground">

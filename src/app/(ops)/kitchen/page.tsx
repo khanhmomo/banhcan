@@ -7,6 +7,13 @@ import { KitchenBoard, type KitchenUnit } from '@/components/operations/kitchen-
 import { PageHeader } from '@/components/operations/page-header';
 import { StatStrip } from '@/components/operations/stat-strip';
 import { getServerEnv } from '@/lib/env';
+import {
+  fulfillmentLineLabel,
+  itemFulfillmentQuantity,
+  itemPromotionFreeQuantity,
+  itemQuantity,
+  summarizeItemLines,
+} from '@/lib/menu';
 import { vi } from '@/lib/vi';
 import { requireSession } from '@/server/session';
 import { resolveBusinessDateParam } from '@/server/business-date';
@@ -33,9 +40,8 @@ export default async function KitchenPage({
   }
 
   const rows = await listOrdersWithPayments(date);
-  const units: KitchenUnit[] = rows
-    .filter((row) => row.order.state !== 'canceled')
-    .flatMap((row) =>
+  const activeRows = rows.filter((row) => row.order.state !== 'canceled');
+  const units: KitchenUnit[] = activeRows.flatMap((row) =>
       row.order.items.map((item, index) => ({
         orderId: row.order._id.toString(),
         orderNumber: row.order.orderNumber,
@@ -51,24 +57,33 @@ export default async function KitchenPage({
         itemId: item.itemId,
         index: index + 1,
         productName: item.productName,
-        quantity: item.quantity ?? 1,
+        quantity: itemFulfillmentQuantity(item),
+        paidQuantity: itemQuantity(item),
+        freeQuantity: itemPromotionFreeQuantity(item),
+        unitLabel: item.unitLabel,
         proteinOption: item.proteinOption,
         note: item.note,
         allergyFlag: item.allergyFlag,
         kitchenState: item.kitchenState,
       })),
     );
+  const preparationLines = summarizeItemLines(
+    activeRows.flatMap((row) => row.order.items),
+  );
 
+  const quantityInState = (state: KitchenUnit['kitchenState']) =>
+    units.reduce((sum, unit) => sum + (unit.kitchenState === state ? unit.quantity : 0), 0);
   const stateCounts = {
-    pending: units.filter((unit) => unit.kitchenState === 'pending').length,
-    prepared: units.filter((unit) => unit.kitchenState === 'prepared').length,
-    packed: units.filter((unit) => unit.kitchenState === 'packed').length,
+    pending: quantityInState('pending'),
+    prepared: quantityInState('prepared'),
+    packed: quantityInState('packed'),
   };
   // Allergy safeguard: unpackaged allergy portions demand attention before
   // packing — packaging must never silently mix them up.
-  const allergyUnpackaged = units.filter(
-    (unit) => unit.allergyFlag && unit.kitchenState !== 'packed',
-  ).length;
+  const allergyUnpackaged = units.reduce(
+    (sum, unit) => sum + (unit.allergyFlag && unit.kitchenState !== 'packed' ? unit.quantity : 0),
+    0,
+  );
 
   return (
     <div>
@@ -83,7 +98,10 @@ export default async function KitchenPage({
       />
       <StatStrip
         stats={[
-          { label: vi.kitchen.portions, value: units.length },
+          {
+            label: vi.kitchen.portions,
+            value: units.reduce((sum, unit) => sum + unit.quantity, 0),
+          },
           {
             label: vi.kitchenStates.pending,
             value: stateCounts.pending,
@@ -101,6 +119,14 @@ export default async function KitchenPage({
         <p className="mb-4 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-2.5 text-sm font-medium text-destructive">
           {vi.kitchen.allergyWarning(allergyUnpackaged)}
         </p>
+      ) : null}
+      {preparationLines.length ? (
+        <section className="mb-4 rounded-lg border border-border bg-card px-4 py-3">
+          <h2 className="text-sm font-semibold">{vi.kitchen.dailyPreparation}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {preparationLines.map(fulfillmentLineLabel).join(' · ')}
+          </p>
+        </section>
       ) : null}
       <KitchenBoard units={units} />
     </div>

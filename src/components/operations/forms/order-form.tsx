@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 
 import { formatCents } from '@/lib/money';
+import { flanPromotionTotals } from '@/lib/menu';
 import { clearUnsavedWork, registerUnsavedWork } from '@/lib/unsaved-work';
 import { formatPhone, PROTEIN_LABELS } from '@/lib/labels';
 import { vi } from '@/lib/vi';
@@ -31,7 +32,7 @@ import { Input } from '@/components/ui/input';
 type ItemDraft = {
   key: string;
   itemId?: string;
-  productSku: 'STANDARD' | 'TOM_ONLY' | 'BO_ONLY' | 'PARTY_TRAY' | 'CUSTOM' | 'TRAY' | 'INDIVIDUAL';
+  productSku: 'STANDARD' | 'TOM_ONLY' | 'BO_ONLY' | 'PARTY_TRAY' | 'FLAN' | 'CUSTOM' | 'TRAY' | 'INDIVIDUAL';
   quantity: number;
   /** Snapshot or catalog unit price — display and subtotal only; the server
    * re-resolves authoritative prices on save. */
@@ -376,6 +377,10 @@ export function OrderForm({
   const subtotal = items.reduce((sum, item) => sum + lineCents(item), 0);
   const total = Math.max(subtotal + dollarsToCents(fee) - dollarsToCents(discount), 0);
   const unitCount = items.reduce((sum, item) => sum + item.quantity, 0);
+  const flanTotals = flanPromotionTotals(items);
+  const flanSubtotalCents = items
+    .filter((item) => item.productSku === 'FLAN')
+    .reduce((sum, item) => sum + lineCents(item), 0);
   const customizedCount = items.filter((item) => item.note.trim() || item.allergyFlag).length;
 
   function quantityOf(productSku: string) {
@@ -828,6 +833,47 @@ export function OrderForm({
                   );
                 })}
               </div>
+
+              {flanTotals.paidQuantity > 0 ? (
+                <div className="mt-2 rounded-md border border-success/30 bg-success/[0.07] px-3 py-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                    <p className="text-sm font-semibold text-foreground">
+                      {vi.orderForm.flanPanelTitle}
+                    </p>
+                    {flanTotals.freeQuantity > 0 ? (
+                      <p className="rounded-full bg-success/15 px-2 py-0.5 text-xs font-semibold text-success">
+                        {vi.orderForm.flanPromoMessage(flanTotals.freeQuantity)}
+                      </p>
+                    ) : null}
+                  </div>
+                  <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs sm:grid-cols-4">
+                    <div>
+                      <dt className="text-muted-foreground">{vi.orderForm.flanPaidQuantity}</dt>
+                      <dd className="mt-0.5 font-semibold tabular-nums">
+                        {flanTotals.paidQuantity}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">{vi.orderForm.flanFreeQuantity}</dt>
+                      <dd className="mt-0.5 font-semibold text-success tabular-nums">
+                        {flanTotals.freeQuantity}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">{vi.orderForm.flanTotalQuantity}</dt>
+                      <dd className="mt-0.5 font-semibold tabular-nums">
+                        {flanTotals.fulfillmentQuantity}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">{vi.orderForm.flanSubtotal}</dt>
+                      <dd className="mt-0.5 font-semibold tabular-nums">
+                        {formatCents(flanSubtotalCents)}
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+              ) : null}
 
               <button
                 type="button"

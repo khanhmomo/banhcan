@@ -1,6 +1,11 @@
 import 'server-only';
 
-import { itemQuantity, summarizeItemLines } from '@/lib/menu';
+import {
+  itemFulfillmentQuantity,
+  mergeSummaryLines,
+  summarizeItemLines,
+  type ItemSummaryLine,
+} from '@/lib/menu';
 
 import { ObjectId, type ClientSession, type Db } from 'mongodb';
 
@@ -105,7 +110,7 @@ export type TripProposalOrder = {
   customerPhone: string;
   unit?: string;
   deliveryInstructions: string;
-  lines: Array<{ name: string; quantity: number }>;
+  lines: ItemSummaryLine[];
   unitCount: number;
   allergyNotes: string[];
   customNotes: string[];
@@ -152,18 +157,12 @@ export type TripProposal = {
   totals: {
     stopCount: number;
     orderCount: number;
-    lines: Array<{ name: string; quantity: number }>;
+    lines: ItemSummaryLine[];
     collectedCents: number;
     outstandingCents: number;
   };
   generatedAt: string;
 };
-
-function mergeLines(lines: Array<{ name: string; quantity: number }>) {
-  const map = new Map<string, number>();
-  for (const line of lines) map.set(line.name, (map.get(line.name) ?? 0) + line.quantity);
-  return [...map.entries()].map(([name, quantity]) => ({ name, quantity }));
-}
 
 function toPoint(snapshot: {
   text?: string;
@@ -267,7 +266,7 @@ function buildProposal(
         unit: order.locationSnapshot!.unit,
         deliveryInstructions: order.deliveryInstructions,
         lines: summarizeItemLines(order.items),
-        unitCount: order.items.reduce((sum, item) => sum + itemQuantity(item), 0),
+        unitCount: order.items.reduce((sum, item) => sum + itemFulfillmentQuantity(item), 0),
         allergyNotes: order.items
           .filter((item) => item.allergyFlag)
           .map((item) => item.note || item.productName),
@@ -330,7 +329,7 @@ function buildProposal(
   const totals = {
     stopCount: stops.length,
     orderCount: allOrders.length,
-    lines: mergeLines(allOrders.flatMap((order) => order.lines)),
+    lines: mergeSummaryLines(allOrders.flatMap((order) => order.lines)),
     collectedCents: allOrders.reduce((sum, order) => sum + order.paidCents, 0),
     outstandingCents: allOrders.reduce((sum, order) => sum + Math.max(order.balanceCents, 0), 0),
   };
@@ -546,7 +545,7 @@ function stopOrderSnapshot(
     deliveryInstructions: order.deliveryInstructions,
     itemsSummary: {
       lines: summarizeItemLines(order.items),
-      unitCount: order.items.reduce((sum, item) => sum + itemQuantity(item), 0),
+      unitCount: order.items.reduce((sum, item) => sum + itemFulfillmentQuantity(item), 0),
       allergyNotes: order.items
         .filter((item) => item.allergyFlag)
         .map((item) => item.note || item.productName),

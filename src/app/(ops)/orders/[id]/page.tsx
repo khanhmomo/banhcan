@@ -27,6 +27,12 @@ import { getOrder } from '@/server/services/orders';
 import { listPaymentsForOrder, netPaymentCents, orderTotalCents } from '@/server/services/payments';
 import { isRoutable } from '@/server/services/locations';
 import { displayLocationText } from '@/lib/location-display';
+import {
+  fulfillmentLineLabel,
+  itemFulfillmentQuantity,
+  itemPromotionFreeQuantity,
+  itemQuantity,
+} from '@/lib/menu';
 
 export const metadata: Metadata = { title: vi.orderDetail.title };
 export const dynamic = 'force-dynamic';
@@ -38,6 +44,27 @@ const kitchenStateTone: Record<string, string> = {
   prepared: 'text-warning',
   packed: 'text-success',
 };
+
+function quantityLabel(item: {
+  productName: string;
+  quantity?: number;
+  unitLabel?: string;
+  promotionFreeQuantity?: number;
+  fulfillmentQuantity?: number;
+}) {
+  const freeQuantity = itemPromotionFreeQuantity(item);
+  if (!freeQuantity) {
+    const quantity = itemQuantity(item);
+    return `${quantity > 1 ? `${quantity}× ` : ''}${item.productName}`;
+  }
+  return fulfillmentLineLabel({
+    name: item.productName,
+    quantity: itemFulfillmentQuantity(item),
+    paidQuantity: itemQuantity(item),
+    freeQuantity,
+    unitLabel: item.unitLabel,
+  });
+}
 
 export default async function OrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
   await requireSession();
@@ -242,10 +269,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                       <span className="text-xs text-muted-foreground tabular-nums">
                         {index + 1}
                       </span>
-                      <span className="text-sm font-medium">
-                        {(item.quantity ?? 1) > 1 ? `${item.quantity ?? 1}× ` : ''}
-                        {item.productName}
-                      </span>
+                      <span className="text-sm font-medium">{quantityLabel(item)}</span>
                       {item.proteinOption && item.proteinOption !== 'regular' ? (
                         <span className="text-xs text-muted-foreground">
                           {PROTEIN_LABELS[item.proteinOption]}
